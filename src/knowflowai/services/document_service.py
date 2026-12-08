@@ -3,13 +3,17 @@ import uuid
 
 from knowflowai.models.document import Document, DocumentStatus
 from knowflowai.repositories.document_repository import DocumentRepository
-from knowflowai.exceptions.document_exceptions import DocumentNotFoundError
+from knowflowai.exceptions.document_exceptions import DocumentNotFoundError,DocumentAlreadyExistsError
 
+from fastapi import UploadFile
+
+from knowflowai.services.file_service import FileService
 
 class DocumentService:
 
-    def __init__(self, document_repository: DocumentRepository):
+    def __init__(self, document_repository: DocumentRepository, file_service: FileService | None = None):
         self.document_repository = document_repository
+        self.file_service = file_service or FileService()
 
     async def create_document(
             self,
@@ -63,8 +67,9 @@ class DocumentService:
             document_id=document_id,
             user_id=user_id
         )
-
+        self.file_service.delete_file(document.file_path)
         return await self.document_repository.delete(document.id)
+    
     async def update_document(
     self,
     document_id: uuid.UUID,
@@ -91,4 +96,62 @@ class DocumentService:
 
         return updated_document
 
+    async def create_document(
+    self,
+    user_id: uuid.UUID,
+    filename: str,
+    file_path: str,
+    file_hash: str,
+) -> Document:
 
+    # 1. Check whether this user already uploaded identical content
+        existing_document = await self.document_repository.get_by_file_hash(
+            user_id=user_id,
+            file_hash=file_hash
+        )
+
+        if existing_document:
+            raise DocumentAlreadyExistsError(
+                "You have already uploaded this document."
+            )
+
+        # 2. Create document
+        document = Document(
+            user_id=user_id,
+            filename=filename,
+            file_path=file_path,
+            file_hash=file_hash,
+            status=DocumentStatus.PENDING
+        )
+
+        # 3. Save document
+        created_document = await self.document_repository.create(document)
+
+        return created_document
+
+    async def upload_document(
+    self,
+    user_id: uuid.UUID,
+    file: UploadFile
+) -> Document:
+
+        original_filename = file.filename
+
+        # 1. Validate and save the uploaded file
+        file_path, file_hash = await self.file_service.save_file(file)
+
+        try:
+            # 2. Register document metadata in the database
+            document = await self.create_document(
+                user_id=user_id,
+                filename=original_filename,
+                file_path=file_path,
+                file_hash=file_hash
+            )
+
+            return document
+
+        except Exception:
+            # 3. Remove the stored file if database registration fails
+            self.file_service.delete_file(file_path)
+            raise

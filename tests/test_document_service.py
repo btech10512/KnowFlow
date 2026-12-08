@@ -12,8 +12,16 @@ from knowflowai.models.user import User
 from knowflowai.models.document import DocumentStatus
 from knowflowai.repositories.document_repository import DocumentRepository
 from knowflowai.services.document_service import DocumentService
-from knowflowai.exceptions.document_exceptions import DocumentNotFoundError
+from knowflowai.exceptions.document_exceptions import DocumentNotFoundError, DocumentAlreadyExistsError
 
+from io import BytesIO
+from pathlib import Path
+
+from fastapi import UploadFile
+
+from knowflowai.repositories.document_repository import DocumentRepository
+from knowflowai.services.file_service import FileService
+from knowflowai.services.document_service import DocumentService
 @pytest_asyncio.fixture
 async def session():
     engine = create_async_engine(
@@ -705,3 +713,157 @@ async def test_update_document_not_found(document_service, session):
             user_id=user.id,
             filename="updated.pdf"
         )
+
+@pytest.mark.asyncio
+async def test_create_document_duplicate_hash(document_service, session):
+    user = User(
+        full_name="Duplicate User",
+        email="duplicate@example.com",
+        hashed_password="hashed_password"
+    )
+
+    session.add(user)
+    await session.commit()
+    await session.refresh(user)
+
+    await document_service.create_document(
+        user_id=user.id,
+        filename="first.pdf",
+        file_path="data/uploads/first.pdf",
+        file_hash="same_hash"
+    )
+
+    with pytest.raises(DocumentAlreadyExistsError):
+        await document_service.create_document(
+            user_id=user.id,
+            filename="second.pdf",
+            file_path="data/uploads/second.pdf",
+            file_hash="same_hash"
+        )
+
+@pytest.mark.asyncio
+async def test_different_users_can_upload_same_file(
+    document_service,
+    session
+):
+    user_a = User(
+        full_name="User A",
+        email="samehash_a@example.com",
+        hashed_password="hashed_password"
+    )
+
+    user_b = User(
+        full_name="User B",
+        email="samehash_b@example.com",
+        hashed_password="hashed_password"
+    )
+
+    session.add(user_a)
+    session.add(user_b)
+    await session.commit()
+    await session.refresh(user_a)
+    await session.refresh(user_b)
+
+    document_a = await document_service.create_document(
+        user_id=user_a.id,
+        filename="document.pdf",
+        file_path="data/uploads/a.pdf",
+        file_hash="identical_hash"
+    )
+
+    document_b = await document_service.create_document(
+        user_id=user_b.id,
+        filename="document.pdf",
+        file_path="data/uploads/b.pdf",
+        file_hash="identical_hash"
+    )
+
+    assert document_a.id != document_b.id
+    assert document_a.file_hash == document_b.file_hash
+
+
+@pytest.mark.asyncio
+async def test_upload_document_success(session, tmp_path):
+    user = User(
+        full_name="Upload User",
+        email="upload@example.com",
+        hashed_password="hashed_password"
+    )
+
+    session.add(user)
+    await session.commit()
+    await session.refresh(user)
+
+    file_service = FileService()
+    file_service.upload_directory = tmp_path
+
+    document_service = DocumentService(
+        document_repository=DocumentRepository(session),
+        file_service=file_service
+    )
+
+    file = UploadFile(
+        filename="test.txt",
+        file=BytesIO(b"KnowFlowAI test document")
+    )
+
+    document = await document_service.upload_document(
+        user_id=user.id,
+        file=file
+    )
+
+    assert document.filename == "test.txt"
+    assert document.file_hash is not None
+    assert document.status == DocumentStatus.PENDING
+    assert Path(document.file_path).exists()
+
+
+@pytest.mark.asyncio
+async def test_upload_document_duplicate_cleanup(session, tmp_path):
+    user = User(
+        full_name="Duplicate Upload User",
+        email="duplicate_upload@example.com",
+        hashed_password="hashed_password"
+    )
+
+    session.add(user)
+    await session.commit()
+    await session.refresh(user)
+
+    file_service = FileService()
+    file_service.upload_directory = tmp_path
+
+    document_service = DocumentService(
+        document_repository=DocumentRepository(session),
+        file_service=file_service
+    )
+
+    content = b"Same document content"
+
+    first_file = UploadFile(
+        filename="first.txt",
+        file=BytesIO(content)
+    )
+
+    first_document = await document_service.upload_document(
+        user_id=user.id,
+        file=first_file
+    )
+
+    second_file = UploadFile(
+        filename="second.txt",
+        file=BytesIO(content)
+    )
+
+    with pytest.raises(DocumentAlreadyExistsError):
+        await document_service.upload_document(
+            user_id=user.id,
+            file=second_file
+        )
+
+    # Original file should still exist
+    assert Path(first_document.file_path).exists()
+
+    # Duplicate file should have been removed
+    stored_files = list(tmp_path.iterdir())
+    assert len(stored_files) == 1

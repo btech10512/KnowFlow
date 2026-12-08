@@ -49,3 +49,18 @@ class DocumentRepository:
         await self.session.delete(existing_document)
         await self.session.commit()
         return True
+
+    async def get_by_file_hash(
+    self,
+    user_id: uuid.UUID,
+    file_hash: str
+) -> Document | None:
+
+        statement = select(Document).where(
+            Document.user_id == user_id,
+            Document.file_hash == file_hash
+        )
+
+        result = await self.session.execute(statement)
+
+        return result.scalars().first()
