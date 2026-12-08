@@ -90,3 +90,5 @@ class DocumentParserService:
             raise DocumentParsingError(
                 "Unable to extract text from DOCX"
             ) from exc
+
+    

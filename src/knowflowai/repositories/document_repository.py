@@ -1,7 +1,7 @@
 from sqlmodel import select
 from sqlalchemy.ext.asyncio import AsyncSession
 import uuid
-from knowflowai.models import Document
+from knowflowai.models.document import Document, DocumentStatus
 
 
 class DocumentRepository:
@@ -40,7 +40,28 @@ class DocumentRepository:
         await self.session.commit()
         await self.session.refresh(existing_document)
         return existing_document
+    async def update_status(
+    self,
+    document_id: uuid.UUID,
+    status: DocumentStatus,
+    total_chunks: int | None = None,
+) -> Document | None:
 
+        document = await self.get_by_id(document_id)
+
+        if not document:
+            return None
+
+        document.status = status
+
+        if total_chunks is not None:
+            document.total_chunks = total_chunks
+
+        self.session.add(document)
+        await self.session.flush()
+
+        return document
+    
     async def delete(self, document_id: uuid.UUID) -> bool:
         existing_document = await self.get_by_id(document_id)
         if not existing_document:

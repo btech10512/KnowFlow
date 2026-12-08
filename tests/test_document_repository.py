@@ -2,7 +2,7 @@ import uuid
 import pytest
 
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
-from knowflowai.models.document import Document
+from knowflowai.models.document import Document, DocumentStatus
 from knowflowai.models.user import User
 from knowflowai.repositories.document_repository import DocumentRepository
 from knowflowai.repositories.user_repository import UserRepository
@@ -234,6 +234,41 @@ async def test_delete_nonexistent_document(session):
     result = await repo.delete(uuid.uuid4())
 
     assert result is False
+
+
+@pytest.mark.asyncio
+async def test_update_status(session):
+    user = await create_test_user(session)
+    repo = DocumentRepository(session)
+
+    document = await repo.create(create_test_document(user.id))
+
+    updated = await repo.update_status(
+        document.id,
+        DocumentStatus.PROCESSING,
+    )
+
+    assert updated is not None
+    assert updated.status == DocumentStatus.PROCESSING
+
+
+@pytest.mark.asyncio
+async def test_update_status_with_total_chunks(session):
+    user = await create_test_user(session)
+    repo = DocumentRepository(session)
+
+    document = await repo.create(create_test_document(user.id))
+
+    updated = await repo.update_status(
+        document.id,
+        DocumentStatus.COMPLETED,
+        total_chunks=10,
+    )
+
+    assert updated is not None
+    assert updated.status == DocumentStatus.COMPLETED
+    assert updated.total_chunks == 10
+
 # import uuid
 # import pytest
 # from knowflowai.models.document import Document  # Adjust import paths to match your project
