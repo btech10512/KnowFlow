@@ -1,0 +1,51 @@
+from sqlmodel import select
+from sqlalchemy.ext.asyncio import AsyncSession
+import uuid
+from knowflowai.models import Document
+
+
+class DocumentRepository:
+    def __init__(self, session: AsyncSession):
+        self.session = session
+    async def get_by_id(self, document_id: uuid.UUID) -> Document | None:
+        return await self.session.get(Document, document_id)
+
+    async def get_by_user_id(self, user_id: uuid.UUID) -> list[Document]:
+        statement = select(Document).where(Document.user_id == user_id)
+        result = await self.session.execute(statement)
+        return list(result.scalars().all())
+
+    async def get_all(self) -> list[Document]:
+        statement = select(Document)
+        result = await self.session.execute(statement)
+        return list(result.scalars().all())
+
+    async def create(self, document: Document) -> Document:
+        self.session.add(document)
+        await self.session.commit()
+        await self.session.refresh(document)
+        return document
+
+    async def update(self, document: Document) -> Document | None:
+        existing_document = await self.get_by_id(document.id)
+        if not existing_document:
+            return None
+
+        # Copy updated attributes onto the tracked database instance
+        document_data = document.model_dump(exclude_unset=True)
+        for key, value in document_data.items():
+            setattr(existing_document, key, value)
+
+        self.session.add(existing_document)
+        await self.session.commit()
+        await self.session.refresh(existing_document)
+        return existing_document
+
+    async def delete(self, document_id: uuid.UUID) -> bool:
+        existing_document = await self.get_by_id(document_id)
+        if not existing_document:
+            return False
+
+        await self.session.delete(existing_document)
+        await self.session.commit()
+        return True
