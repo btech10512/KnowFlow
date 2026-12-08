@@ -1,6 +1,6 @@
 
 import uuid
-
+from unittest.mock import AsyncMock
 import pytest
 import pytest_asyncio
 
@@ -137,3 +137,115 @@ async def test_complete_document_ingestion(ingestion_service):
     ]
 
     assert len(document_points) == result.total_chunks
+
+
+
+@pytest.mark.asyncio
+async def test_qdrant_cleanup_when_metadata_persistence_fails(
+    ingestion_service,
+):
+    service, document, user, vector_store = ingestion_service
+
+    # Simulate SQLite metadata persistence failure.
+    service._save_chunk_metadata = AsyncMock(
+        side_effect=RuntimeError("SQLite metadata persistence failed")
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="SQLite metadata persistence failed",
+    ):
+        await service.ingest_document(
+            document_id=document.id,
+            user_id=user.id,
+        )
+
+    # Verify the document is marked FAILED.
+    updated_document = await service.document_service.get_document_by_id(
+        document_id=document.id,
+        user_id=user.id,
+    )
+
+    assert updated_document.status == DocumentStatus.FAILED
+
+    # Verify SQLite contains no chunk metadata.
+    saved_chunks = await service.chunk_repository.get_by_document_id(
+        document.id
+    )
+
+    assert saved_chunks == []
+
+    # Verify Qdrant contains no vectors for this document.
+    points, _ = vector_store.client.scroll(
+        collection_name=vector_store.COLLECTION_NAME,
+        scroll_filter=None,
+        limit=1000,
+        with_payload=True,
+        with_vectors=False,
+    )
+
+    document_points = [
+        point for point in points
+        if point.payload.get("document_id") == str(document.id)
+        and point.payload.get("user_id") == str(user.id)
+    ]
+
+    assert document_points == []
+
+
+@pytest.mark.asyncio
+async def test_vector_search_isolated_between_users(ingestion_service):
+    service, document, user, vector_store = ingestion_service
+
+    user_a_id = str(user.id)
+    user_b_id = str(uuid.uuid4())
+
+    document_a_id = str(uuid.uuid4())
+    document_b_id = str(uuid.uuid4())
+
+    # Create two vectors belonging to different users.
+    embedding = [0.1] * 768
+
+    vector_store.store_embedding(
+        text="Private information belonging to User A",
+        embedding=embedding,
+        document_id=document_a_id,
+        user_id=user_a_id,
+        chunk_index=0,
+    )
+
+    vector_store.store_embedding(
+        text="Private information belonging to User B",
+        embedding=embedding,
+        document_id=document_b_id,
+        user_id=user_b_id,
+        chunk_index=0,
+    )
+
+    # Search as User A.
+    results_a = vector_store.search(
+        query_embedding=embedding,
+        user_id=user_a_id,
+        limit=10,
+    )
+
+    # Search as User B.
+    results_b = vector_store.search(
+        query_embedding=embedding,
+        user_id=user_b_id,
+        limit=10,
+    )
+
+    # Each user should retrieve only their own vectors.
+    assert len(results_a) == 1
+    assert len(results_b) == 1
+
+    assert all(
+        point.payload["user_id"] == user_a_id
+        for point in results_a
+    )
+
+    assert all(
+        point.payload["user_id"] == user_b_id
+        for point in results_b
+    )
