@@ -1,0 +1,34 @@
+##  Pydantic BaseSettings reading database URLs, JWT secret keys, and Ollama/Qdrant host settings from .env.
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    # Application
+    app_name: str = "KnowFlow AI"
+    debug: bool = True
+
+    # Database
+    database_url: str = "sqlite+aiosqlite:///./data/sqlite/knowflow.db"
+
+    # Authentication
+    jwt_secret_key: str
+    jwt_algorithm: str = "HS256"
+    access_token_expire_minutes: int = 30
+
+    # Ollama
+    ollama_base_url: str = "http://localhost:11434"
+    llm_model: str = "qwen2.5:7b"
+    embedding_model: str = "nomic-embed-text"
+
+    # Qdrant
+    qdrant_path: str = "./data/qdrant"
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore"
+    )
+
+
+settings = Settings()
