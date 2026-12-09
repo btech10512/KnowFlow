@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from knowflowai.api.exception_handlers import register_exception_handlers
 from knowflowai.api.routes.auth import router as auth_router
+from knowflowai.api.routes.conversation import router as conversation_router
 from knowflowai.api.routes.document import router as document_router
 from knowflowai.core.config import settings
 from knowflowai.db.database import engine
@@ -79,3 +80,4 @@ async def health_check():
 app.include_router(auth_router)
 app.include_router(document_router)
 app.include_router(rag_router)
+app.include_router(conversation_router)

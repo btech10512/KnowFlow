@@ -1,7 +1,9 @@
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
-
+from knowflowai.exceptions.conversation_exceptions import (
+    ConversationNotFoundError,
+)
 from knowflowai.exceptions.user_exceptions import (
     UserAlreadyExistsError,
     UserNotFoundError,
@@ -33,6 +35,7 @@ EXCEPTION_STATUS_MAP = {
     UnsupportedDocumentFormatError: (415, "UNSUPPORTED_DOCUMENT_FORMAT"),
     EmptyDocumentError: (422, "EMPTY_DOCUMENT"),
     DocumentParsingError: (422, "DOCUMENT_PARSING_ERROR"),
+    ConversationNotFoundError: (404, "CONVERSATION_NOT_FOUND"),
 }
 
 

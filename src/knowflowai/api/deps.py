@@ -28,7 +28,12 @@
 #     ]
 # ) -> UserService:
 #     return UserService(user_repository)
+from knowflowai.repositories.conversation_repository import ConversationRepository
+from knowflowai.repositories.message_repository import MessageRepository
+from knowflowai.services.conversation_service import ConversationService
+from fastapi import Request
 
+from knowflowai.services.orchestration_service import OrchestrationService
 import uuid
 from typing import Annotated
 
@@ -107,3 +112,30 @@ async def get_current_user(
 
     return user
 CurrentUser = Annotated[User, Depends(get_current_user)]
+
+def get_orchestration_service(
+    request: Request,
+) -> OrchestrationService:
+    return request.app.state.orchestration_service
+
+
+OrchestrationServiceDep = Annotated[
+    OrchestrationService,
+    Depends(get_orchestration_service),
+]
+
+def get_conversation_service(
+    session: SessionDep,
+) -> ConversationService:
+
+    return ConversationService(
+        session=session,
+        conversation_repository=ConversationRepository(session),
+        message_repository=MessageRepository(session),
+    )
+
+
+ConversationServiceDep = Annotated[
+    ConversationService,
+    Depends(get_conversation_service),
+]
