@@ -186,3 +186,44 @@ async def test_get_conversations_for_user_with_no_conversations(session):
     conversations = await repo.get_by_user_id(user.id)
 
     assert conversations == []
+
+@pytest.mark.asyncio
+async def test_get_conversation_rejects_another_users_access(session):
+    user1 = await create_test_user(session, email="owner@example.com")
+    user2 = await create_test_user(session, email="other@example.com")
+
+    repo = ConversationRepository(session)
+
+    conversation = await repo.create(
+        Conversation(
+            user_id=user1.id,
+            title="Private conversation",
+        )
+    )
+
+    result = await repo.get_by_user_id_and_id(
+        user_id=user2.id,
+        conversation_id=conversation.id,
+    )
+
+    assert result is None
+
+@pytest.mark.asyncio
+async def test_create_does_not_commit_transaction(session):
+    user = await create_test_user(session)
+    repo = ConversationRepository(session)
+
+    conversation = await repo.create(
+        Conversation(
+            user_id=user.id,
+            title="Temporary conversation",
+        )
+    )
+
+    conversation_id = conversation.id
+
+    await session.rollback()
+
+    result = await repo.get_by_id(conversation_id)
+
+    assert result is None

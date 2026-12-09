@@ -31,6 +31,9 @@
 from knowflowai.repositories.conversation_repository import ConversationRepository
 from knowflowai.repositories.message_repository import MessageRepository
 from knowflowai.services.conversation_service import ConversationService
+from knowflowai.services.conversational_rag_service import (
+    ConversationalRAGService,
+)
 from fastapi import Request
 
 from knowflowai.services.orchestration_service import OrchestrationService
@@ -138,4 +141,19 @@ def get_conversation_service(
 ConversationServiceDep = Annotated[
     ConversationService,
     Depends(get_conversation_service),
+]
+
+def get_conversational_rag_service(
+    conversation_service: ConversationServiceDep,
+    orchestration_service: OrchestrationServiceDep,
+) -> ConversationalRAGService:
+    return ConversationalRAGService(
+        conversation_service=conversation_service,
+        orchestration_service=orchestration_service,
+    )
+
+
+ConversationalRAGServiceDep = Annotated[
+    ConversationalRAGService,
+    Depends(get_conversational_rag_service),
 ]

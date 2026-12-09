@@ -1,7 +1,7 @@
 
 import uuid
 from unittest.mock import MagicMock
-
+from datetime import datetime, timedelta
 import pytest
 import pytest_asyncio
 
@@ -15,7 +15,7 @@ from knowflowai.db.database import get_session
 from knowflowai.api.deps import get_orchestration_service
 from knowflowai.models import User
 from knowflowai.schemas.rag import RAGResponse
-
+from knowflowai.repositories.message_repository import MessageRepository
 
 @pytest_asyncio.fixture
 async def session():
@@ -75,7 +75,29 @@ async def client(session, mock_orchestration_service):
         yield test_client
 
     app.dependency_overrides.clear()
+async def register_and_login(client, email):
+    register_response = await client.post(
+        "/auth/register",
+        json={
+            "full_name": "Conversational Test User",
+            "email": email,
+            "password": "password123",
+        },
+    )
 
+    assert register_response.status_code == 201
+
+    login_response = await client.post(
+        "/auth/login",
+        json={
+            "email": email,
+            "password": "password123",
+        },
+    )
+
+    assert login_response.status_code == 200
+
+    return login_response.json()["access_token"],uuid.UUID(register_response.json()["id"])
 @pytest.mark.asyncio
 async def test_rag_query_authenticated_user(
     client,
@@ -314,3 +336,143 @@ async def test_rag_query_returns_fallback_when_no_sources(
     assert data["total_sources"] == 0
 
     mock_orchestration_service.answer.assert_called_once()
+
+@pytest.mark.asyncio
+async def test_conversational_rag_query_and_persistence(
+    client,
+    session,
+    mock_orchestration_service,
+):
+    from knowflowai.repositories.conversation_repository import (
+        ConversationRepository,
+    )
+    from knowflowai.services.conversation_service import ConversationService
+
+    token, user_id = await register_and_login(
+        client,
+        "conversation@example.com",
+    )
+
+    conversation_service = ConversationService(
+        session=session,
+        conversation_repository=ConversationRepository(session),
+        message_repository=MessageRepository(session),
+    )
+
+    conversation = await conversation_service.create_conversation(
+        user_id,
+        "RAG conversation",
+    )
+
+    url = f"/rag/conversations/{conversation.id}/query"
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # First question
+    first_response = await client.post(
+        url,
+        headers=headers,
+        json={"query": "What is RAG?", "limit": 5},
+    )
+    assert first_response.status_code == 200
+    # first_messages = await MessageRepository(session).get_by_conversation_id(
+    # conversation.id
+    # )
+    # for message in first_messages:
+    #     print(
+    #         message.sender,
+    #         message.created_at,
+    #         message.id,
+    #     )
+    # Second question is a follow-up
+    second_response = await client.post(
+        url,
+        headers=headers,
+        json={"query": "Explain it more simply.", "limit": 5},
+    )
+
+    assert second_response.status_code == 200
+
+    # Verify history passed to orchestration on second request.
+    second_call = mock_orchestration_service.answer.call_args_list[1]
+    history = second_call.kwargs["conversation_history"]
+
+    assert len(history) == 2
+    assert history[0].sender == "user"
+    assert history[0].content == "What is RAG?"
+    assert history[1].sender == "assistant"
+    assert history[1].content == (
+        "The document discusses machine learning."
+    )
+
+    # Verify all four messages were persisted.
+    messages = await MessageRepository(session).get_by_conversation_id(
+        conversation.id
+    )
+    for message in messages:
+        print(
+            message.sender,
+            message.created_at,
+            message.id,
+        )
+
+    assert len(messages) == 4
+    assert [message.sender for message in messages] == [
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+    ]
+
+@pytest.mark.asyncio
+async def test_conversational_rag_without_authentication(
+    client,
+    mock_orchestration_service,
+):
+    response = await client.post(
+        f"/rag/conversations/{uuid.uuid4()}/query",
+        json={"query": "What is RAG?", "limit": 5},
+    )
+
+    assert response.status_code == 401
+    mock_orchestration_service.answer.assert_not_called()
+
+@pytest.mark.asyncio
+async def test_conversational_rag_rejects_another_users_conversation(
+    client,
+    session,
+    mock_orchestration_service,
+):
+    from knowflowai.repositories.conversation_repository import (
+        ConversationRepository,
+    )
+    from knowflowai.services.conversation_service import ConversationService
+
+    token_a, user_a_id = await register_and_login(
+        client,
+        "owner@example.com",
+    )
+
+    token_b, _ = await register_and_login(
+        client,
+        "another@example.com",
+    )
+
+    conversation_service = ConversationService(
+        session=session,
+        conversation_repository=ConversationRepository(session),
+        message_repository=MessageRepository(session),
+    )
+
+    conversation = await conversation_service.create_conversation(
+        user_a_id,
+        "Private conversation",
+    )
+
+    response = await client.post(
+        f"/rag/conversations/{conversation.id}/query",
+        headers={"Authorization": f"Bearer {token_b}"},
+        json={"query": "Show me the history.", "limit": 5},
+    )
+
+    assert response.status_code == 404
+    mock_orchestration_service.answer.assert_not_called()

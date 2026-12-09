@@ -6,9 +6,11 @@ class EmbeddingService:
 
     def __init__(
         self,
-        model_name: str = "nomic-embed-text"
+        model_name: str = "nomic-embed-text",
+        base_url: str = "http://localhost:11434",
     ):
         self.model_name = model_name
+        self.client = ollama.Client(host=base_url)
 
     def generate_embedding(self, text: str) -> list[float]:
         """Generate an embedding for a single text."""
@@ -17,11 +19,10 @@ class EmbeddingService:
             raise ValueError("Text cannot be empty")
 
         try:
-            response = ollama.embed(
+            response = self.client.embed(
                 model=self.model_name,
-                input=text
+                input=text,
             )
-
             return response["embeddings"][0]
 
         except Exception as exc:
@@ -31,7 +32,7 @@ class EmbeddingService:
 
     def generate_embeddings(
         self,
-        texts: list[str]
+        texts: list[str],
     ) -> list[list[float]]:
         """Generate embeddings for multiple texts."""
 
@@ -42,11 +43,10 @@ class EmbeddingService:
             raise ValueError("Texts cannot contain empty values")
 
         try:
-            response = ollama.embed(
+            response = self.client.embed(
                 model=self.model_name,
-                input=texts
+                input=texts,
             )
-
             return response["embeddings"]
 
         except Exception as exc:

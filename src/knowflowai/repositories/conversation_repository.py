@@ -1,3 +1,4 @@
+
 import uuid
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,8 +16,22 @@ class ConversationRepository:
         self,
         conversation_id: uuid.UUID
     ) -> Conversation | None:
-        """Retrieve a conversation using its ID."""
-        statement = select(Conversation).where(Conversation.id == conversation_id)
+        statement = select(Conversation).where(
+            Conversation.id == conversation_id
+        )
+        result = await self.session.execute(statement)
+        return result.scalar_one_or_none()
+
+    async def get_by_user_id_and_id(
+        self,
+        user_id: uuid.UUID,
+        conversation_id: uuid.UUID
+    ) -> Conversation | None:
+        """Retrieve a conversation only if it belongs to the user."""
+        statement = select(Conversation).where(
+            Conversation.id == conversation_id,
+            Conversation.user_id == user_id
+        )
         result = await self.session.execute(statement)
         return result.scalar_one_or_none()
 
@@ -24,13 +39,15 @@ class ConversationRepository:
         self,
         user_id: uuid.UUID
     ) -> list[Conversation]:
-        """Retrieve all conversations belonging to a user."""
-        statement = select(Conversation).where(Conversation.user_id == user_id)
+        statement = (
+            select(Conversation)
+            .where(Conversation.user_id == user_id)
+            .order_by(Conversation.updated_at.desc())
+        )
         result = await self.session.execute(statement)
         return list(result.scalars().all())
 
     async def get_all(self) -> list[Conversation]:
-        """Retrieve all conversations."""
         statement = select(Conversation)
         result = await self.session.execute(statement)
         return list(result.scalars().all())
@@ -39,9 +56,8 @@ class ConversationRepository:
         self,
         conversation: Conversation
     ) -> Conversation:
-        """Create and persist a new conversation."""
         self.session.add(conversation)
-        await self.session.commit()
+        await self.session.flush()
         await self.session.refresh(conversation)
         return conversation
 
@@ -49,31 +65,28 @@ class ConversationRepository:
         self,
         conversation: Conversation
     ) -> Conversation | None:
-        """Update an existing conversation."""
-        existing_conversation = await self.get_by_id(conversation.id)
-        if not existing_conversation:
+        existing = await self.get_by_id(conversation.id)
+
+        if not existing:
             return None
 
-        # conversation_data = conversation.model_dump()
-        # for key, value in conversation_data.items():
-        #     if hasattr(existing_conversation, key):
-        #         setattr(existing_conversation, key, value)
-        existing_conversation.title = conversation.title
+        existing.title = conversation.title
 
-        # self.session.add(existing_conversation)
-        await self.session.commit()
-        await self.session.refresh(existing_conversation)
-        return existing_conversation
+        await self.session.flush()
+        await self.session.refresh(existing)
+
+        return existing
 
     async def delete(
         self,
         conversation_id: uuid.UUID
     ) -> bool:
-        """Delete a conversation using its ID."""
-        existing_conversation = await self.get_by_id(conversation_id)
-        if not existing_conversation:
+        existing = await self.get_by_id(conversation_id)
+
+        if not existing:
             return False
 
-        await self.session.delete(existing_conversation)
-        await self.session.commit()
+        await self.session.delete(existing)
+        await self.session.flush()
+
         return True

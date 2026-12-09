@@ -1,3 +1,4 @@
+
 import uuid
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,8 +16,9 @@ class MessageRepository:
         self,
         message_id: uuid.UUID
     ) -> Message | None:
-        """Retrieve a message using its ID."""
-        statement = select(Message).where(Message.id == message_id)
+        statement = select(Message).where(
+            Message.id == message_id
+        )
         result = await self.session.execute(statement)
         return result.scalar_one_or_none()
 
@@ -24,13 +26,16 @@ class MessageRepository:
         self,
         conversation_id: uuid.UUID
     ) -> list[Message]:
-        """Retrieve all messages belonging to a conversation."""
-        statement = select(Message).where(Message.conversation_id == conversation_id).order_by(Message.created_at.asc())
+        """Retrieve messages in chronological order."""
+        statement = (
+            select(Message)
+            .where(Message.conversation_id == conversation_id)
+            .order_by(Message.created_at.asc(), Message.id.asc())
+        )
         result = await self.session.execute(statement)
         return list(result.scalars().all())
 
     async def get_all(self) -> list[Message]:
-        """Retrieve all messages."""
         statement = select(Message)
         result = await self.session.execute(statement)
         return list(result.scalars().all())
@@ -39,9 +44,8 @@ class MessageRepository:
         self,
         message: Message
     ) -> Message:
-        """Create and persist a new message."""
         self.session.add(message)
-        await self.session.commit()
+        await self.session.flush()
         await self.session.refresh(message)
         return message
 
@@ -49,11 +53,12 @@ class MessageRepository:
         self,
         message_id: uuid.UUID
     ) -> bool:
-        """Delete a message using its ID."""
-        existing_message = await self.get_by_id(message_id)
-        if not existing_message:
+        existing = await self.get_by_id(message_id)
+
+        if not existing:
             return False
 
-        await self.session.delete(existing_message)
-        await self.session.commit()
+        await self.session.delete(existing)
+        await self.session.flush()
+
         return True

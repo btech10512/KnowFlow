@@ -4,7 +4,7 @@ from knowflowai.services.context_builder_service import ContextBuilderService
 from knowflowai.services.generation_service import GenerationService
 
 from knowflowai.schemas.rag import RAGRequest, RAGResponse
-from knowflowai.schemas.generation import GenerationRequest
+from knowflowai.schemas.generation import GenerationRequest, ConversationHistoryMessage
 
 
 class OrchestrationService:
@@ -23,6 +23,7 @@ class OrchestrationService:
         self,
         request: RAGRequest,
         user_id: str,
+        conversation_history: list[ConversationHistoryMessage] | None = None,
     ) -> RAGResponse:
         """Retrieve context and generate a grounded answer."""
 
@@ -60,6 +61,7 @@ class OrchestrationService:
             GenerationRequest(
                 query=request.query,
                 context=context_result.context,
+                conversation_history=conversation_history or [],
             )
         )
 

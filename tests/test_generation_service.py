@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 import pytest
 
-from knowflowai.schemas.generation import GenerationRequest
+from knowflowai.schemas.generation import GenerationRequest, ConversationHistoryMessage
 from knowflowai.services.generation_service import GenerationService
 
 
@@ -20,17 +20,20 @@ def generation_request():
     )
 
 
-@patch("knowflowai.services.generation_service.ollama.generate")
 def test_generate_success(
-    mock_generate,
     generation_service,
     generation_request,
 ):
-    mock_generate.return_value = {
-        "response": "KnowFlowAI uses FastAPI, Ollama, and Qdrant."
-    }
+    with patch.object(
+        generation_service.client,
+        "generate",
+    ) as mock_generate:
 
-    result = generation_service.generate(generation_request)
+        mock_generate.return_value = {
+            "response": "KnowFlowAI uses FastAPI, Ollama, and Qdrant."
+        }
+
+        result = generation_service.generate(generation_request)
 
     assert result.query == generation_request.query
     assert result.answer == (
@@ -40,77 +43,139 @@ def test_generate_success(
     mock_generate.assert_called_once()
 
 
-@patch("knowflowai.services.generation_service.ollama.generate")
-def test_generate_uses_configured_model(
-    mock_generate,
-    generation_request,
-):
+def test_generate_uses_configured_model(generation_request):
     service = GenerationService(model_name="custom-model")
 
-    mock_generate.return_value = {"response": "Test answer"}
+    with patch.object(service.client, "generate") as mock_generate:
+        mock_generate.return_value = {"response": "Test answer"}
 
-    service.generate(generation_request)
+        service.generate(generation_request)
 
     assert mock_generate.call_args.kwargs["model"] == "custom-model"
 
 
-@patch("knowflowai.services.generation_service.ollama.generate")
 def test_generate_rejects_empty_model_response(
-    mock_generate,
     generation_service,
     generation_request,
 ):
-    mock_generate.return_value = {"response": "   "}
+    with patch.object(
+        generation_service.client,
+        "generate",
+    ) as mock_generate:
 
-    with pytest.raises(RuntimeError, match="The model returned an empty response"):
-        generation_service.generate(generation_request)
+        mock_generate.return_value = {"response": "   "}
+
+        with pytest.raises(
+            RuntimeError,
+            match="The model returned an empty response",
+        ):
+            generation_service.generate(generation_request)
 
 
-@patch("knowflowai.services.generation_service.ollama.generate")
 def test_generate_handles_ollama_failure(
-    mock_generate,
     generation_service,
     generation_request,
 ):
-    mock_generate.side_effect = Exception("Ollama unavailable")
+    with patch.object(
+        generation_service.client,
+        "generate",
+    ) as mock_generate:
 
-    with pytest.raises(RuntimeError, match="Failed to generate answer"):
-        generation_service.generate(generation_request)
+        mock_generate.side_effect = Exception("Ollama unavailable")
+
+        with pytest.raises(
+            RuntimeError,
+            match="Failed to generate answer",
+        ):
+            generation_service.generate(generation_request)
 
 
-@patch("knowflowai.services.generation_service.ollama.generate")
-def test_generate_rejects_empty_context(
-    mock_generate,
-    generation_service,
-):
+def test_generate_rejects_empty_context(generation_service):
     request = GenerationRequest(
         query="What is FastAPI?",
         context="   ",
     )
 
-    with pytest.raises(ValueError, match="Context cannot be empty"):
-        generation_service.generate(request)
+    with patch.object(
+        generation_service.client,
+        "generate",
+    ) as mock_generate:
 
-    mock_generate.assert_not_called()
+        with pytest.raises(
+            ValueError,
+            match="Context cannot be empty",
+        ):
+            generation_service.generate(request)
+
+        mock_generate.assert_not_called()
 
 
-@patch("knowflowai.services.generation_service.ollama.generate")
-def test_generate_rejects_empty_query(
-    mock_generate,
-    generation_service,
-):
+def test_generate_rejects_empty_query(generation_service):
     # Bypass Pydantic validation to test service-level validation.
     request = GenerationRequest.model_construct(
         query="   ",
         context="FastAPI is a Python framework.",
     )
 
-    # with pytest.raises(ValueError, match="Query cannot be empty"):
-    #     generation_service.generate(request)
-    with pytest.raises(
-        ValueError,
-        match="Query cannot be empty",
-    ):
-        generation_service.generate(request)
-    mock_generate.assert_not_called()
+    with patch.object(
+        generation_service.client,
+        "generate",
+    ) as mock_generate:
 
+        with pytest.raises(
+            ValueError,
+            match="Query cannot be empty",
+        ):
+            generation_service.generate(request)
+
+        mock_generate.assert_not_called()
+
+
+def test_generate_includes_conversation_history(generation_service):
+    request = GenerationRequest(
+        query="What are its benefits?",
+        context="FastAPI provides automatic API documentation.",
+        conversation_history=[
+            ConversationHistoryMessage(
+                sender="user",
+                content="What is FastAPI?",
+            ),
+            ConversationHistoryMessage(
+                sender="assistant",
+                content="FastAPI is a Python web framework.",
+            ),
+        ],
+    )
+
+    with patch.object(
+        generation_service.client,
+        "generate",
+    ) as mock_generate:
+
+        mock_generate.return_value = {"response": "It provides API documentation."}
+
+        generation_service.generate(request)
+
+    prompt = mock_generate.call_args.kwargs["prompt"]
+
+    assert "User: What is FastAPI?" in prompt
+    assert "Assistant: FastAPI is a Python web framework." in prompt
+    assert "What are its benefits?" in prompt
+
+
+def test_generate_without_history_uses_empty_history_message(
+    generation_service,
+    generation_request,
+):
+    with patch.object(
+        generation_service.client,
+        "generate",
+    ) as mock_generate:
+
+        mock_generate.return_value = {"response": "Test answer"}
+
+        generation_service.generate(generation_request)
+
+    prompt = mock_generate.call_args.kwargs["prompt"]
+
+    assert "No previous conversation." in prompt

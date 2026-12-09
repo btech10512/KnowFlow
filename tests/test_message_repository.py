@@ -181,3 +181,25 @@ async def test_delete_nonexistent_message(session):
     result = await repo.delete(uuid.uuid4())
 
     assert result is False
+
+
+@pytest.mark.asyncio
+async def test_create_does_not_commit_transaction(session):
+    conversation = await create_test_conversation(session)
+    repo = MessageRepository(session)
+
+    message = await repo.create(
+        Message(
+            conversation_id=conversation.id,
+            sender="user",
+            content="Temporary message",
+        )
+    )
+
+    message_id = message.id
+
+    await session.rollback()
+
+    result = await repo.get_by_id(message_id)
+
+    assert result is None

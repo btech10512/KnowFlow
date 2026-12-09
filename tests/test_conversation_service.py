@@ -187,3 +187,98 @@ async def test_create_conversation_rolls_back_on_failure(
     conversations = await service.get_user_conversations(user_id)
 
     assert conversations == []
+
+@pytest.mark.asyncio
+async def test_create_message_pair(session, service):
+    user = await create_test_user(session)
+    conversation = await service.create_conversation(user.id)
+
+    user_message, assistant_message = await service.create_message_pair(
+        user_id=user.id,
+        conversation_id=conversation.id,
+        user_content="What is RAG?",
+        assistant_content="RAG stands for Retrieval-Augmented Generation.",
+    )
+
+    assert user_message.sender == "user"
+    assert user_message.content == "What is RAG?"
+
+    assert assistant_message.sender == "assistant"
+    assert assistant_message.content == (
+        "RAG stands for Retrieval-Augmented Generation."
+    )
+
+    messages = await service.get_conversation_messages(
+        user.id,
+        conversation.id,
+    )
+
+    assert len(messages) == 2
+
+@pytest.mark.asyncio
+async def test_create_message_pair_rejects_another_user(
+    session,
+    service,
+):
+    owner = await create_test_user(session, "owner@example.com")
+    another_user = await create_test_user(session, "another@example.com")
+
+    conversation = await service.create_conversation(owner.id)
+
+    with pytest.raises(ConversationNotFoundError):
+        await service.create_message_pair(
+            user_id=another_user.id,
+            conversation_id=conversation.id,
+            user_content="Unauthorized question",
+            assistant_content="Unauthorized answer",
+        )
+
+    messages = await service.message_repository.get_by_conversation_id(
+        conversation.id
+    )
+
+    assert messages == []
+
+@pytest.mark.asyncio
+async def test_create_message_pair_rolls_back_on_failure(
+    session,
+    service,
+    monkeypatch,
+):
+    user = await create_test_user(session)
+    conversation = await service.create_conversation(user.id)
+
+    conversation_id = conversation.id
+    user_id = user.id
+
+    original_create = service.message_repository.create
+    call_count = 0
+
+    async def failing_create(message):
+        nonlocal call_count
+        call_count += 1
+
+        if call_count == 2:
+            raise RuntimeError("Simulated database failure")
+
+        return await original_create(message)
+
+    monkeypatch.setattr(
+        service.message_repository,
+        "create",
+        failing_create,
+    )
+
+    with pytest.raises(RuntimeError, match="Simulated database failure"):
+        await service.create_message_pair(
+            user_id=user_id,
+            conversation_id=conversation_id,
+            user_content="What is RAG?",
+            assistant_content="RAG is Retrieval-Augmented Generation.",
+        )
+
+    messages = await service.message_repository.get_by_conversation_id(
+        conversation_id
+    )
+
+    assert messages == []

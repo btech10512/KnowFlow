@@ -1,7 +1,7 @@
 
 import uuid
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -130,3 +130,45 @@ class ConversationService:
         return await self.message_repository.get_by_conversation_id(
             conversation_id
         )
+    async def create_message_pair(
+    self,
+    user_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    user_content: str,
+    assistant_content: str,
+    ) -> tuple[Message, Message]:
+            conversation = await self.get_conversation(
+            user_id=user_id,
+            conversation_id=conversation_id,
+        )
+            timestamp = datetime.now(timezone.utc)
+            user_message = Message(
+                conversation_id=conversation.id,
+                sender="user",
+                content=user_content,
+                created_at=timestamp
+            )
+
+            assistant_message = Message(
+                conversation_id=conversation.id,
+                sender="assistant",
+                content=assistant_content,
+                created_at=timestamp + timedelta(microseconds=1)
+            )
+
+            conversation.updated_at = datetime.now(timezone.utc)
+
+            try:
+                await self.message_repository.create(user_message)
+                await self.message_repository.create(assistant_message)
+
+                await self.session.commit()
+
+                await self.session.refresh(user_message)
+                await self.session.refresh(assistant_message)
+
+                return user_message, assistant_message
+
+            except Exception:
+                await self.session.rollback()
+                raise
