@@ -120,6 +120,7 @@ class ConversationService:
         self,
         user_id: uuid.UUID,
         conversation_id: uuid.UUID,
+        limit: int | None = None,
     ) -> list[Message]:
 
         await self.get_conversation(
@@ -128,7 +129,8 @@ class ConversationService:
         )
 
         return await self.message_repository.get_by_conversation_id(
-            conversation_id
+            conversation_id,
+            limit=limit
         )
     async def create_message_pair(
     self,

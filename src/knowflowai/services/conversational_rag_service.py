@@ -15,9 +15,11 @@ class ConversationalRAGService:
         self,
         conversation_service: ConversationService,
         orchestration_service: OrchestrationService,
+        history_limit: int,
     ):
         self.conversation_service = conversation_service
         self.orchestration_service = orchestration_service
+        self.history_limit = history_limit
 
     async def answer(
         self,
@@ -29,6 +31,7 @@ class ConversationalRAGService:
         messages = await self.conversation_service.get_conversation_messages(
             user_id=user_id,
             conversation_id=conversation_id,
+            limit=self.history_limit,
         )
 
         history = [

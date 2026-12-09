@@ -476,3 +476,97 @@ async def test_conversational_rag_rejects_another_users_conversation(
 
     assert response.status_code == 404
     mock_orchestration_service.answer.assert_not_called()
+
+@pytest.mark.asyncio
+async def test_conversational_rag_does_not_persist_when_orchestration_fails(
+    client,
+    session,
+    mock_orchestration_service,
+):
+    from knowflowai.repositories.conversation_repository import (
+        ConversationRepository,
+    )
+    from knowflowai.services.conversation_service import ConversationService
+    from knowflowai.services.conversational_rag_service import (
+        ConversationalRAGService,
+    )
+    from knowflowai.schemas.rag import RAGRequest
+
+    token, user_id = await register_and_login(
+        client,
+        "orchestration-failure@example.com",
+    )
+
+    conversation_service = ConversationService(
+        session=session,
+        conversation_repository=ConversationRepository(session),
+        message_repository=MessageRepository(session),
+    )
+
+    conversation = await conversation_service.create_conversation(
+        user_id,
+        "Failure test",
+    )
+
+    mock_orchestration_service.answer.side_effect = RuntimeError(
+        "LLM service unavailable"
+    )
+
+    conversational_rag_service = ConversationalRAGService(
+        conversation_service=conversation_service,
+        orchestration_service=mock_orchestration_service,
+        history_limit=20,
+    )
+
+    with pytest.raises(RuntimeError, match="LLM service unavailable"):
+        await conversational_rag_service.answer(
+            request=RAGRequest(
+                query="What is RAG?",
+                limit=5,
+            ),
+            user_id=user_id,
+            conversation_id=conversation.id,
+        )
+
+    messages = await MessageRepository(session).get_by_conversation_id(
+        conversation.id
+    )
+
+    assert messages == []
+
+@pytest.mark.asyncio
+async def test_conversational_rag_uses_configured_history_limit(
+    session,
+    mock_orchestration_service,
+):
+    from unittest.mock import AsyncMock
+    from uuid import uuid4
+
+    from knowflowai.services.conversational_rag_service import (
+        ConversationalRAGService,
+    )
+    from knowflowai.schemas.rag import RAGRequest
+
+    conversation_service = MagicMock()
+    conversation_service.get_conversation_messages = AsyncMock(return_value=[])
+    conversation_service.create_message_pair = AsyncMock()
+
+    service = ConversationalRAGService(
+        conversation_service=conversation_service,
+        orchestration_service=mock_orchestration_service,
+        history_limit=20,
+    )
+
+    await service.answer(
+        request=RAGRequest(query="What is RAG?"),
+        user_id=uuid4(),
+        conversation_id=uuid4(),
+    )
+
+    conversation_service.get_conversation_messages.assert_awaited_once()
+
+    call_kwargs = (
+        conversation_service.get_conversation_messages.await_args.kwargs
+    )
+
+    assert call_kwargs["limit"] == 20

@@ -1,13 +1,14 @@
 ##  Pydantic BaseSettings reading database URLs, JWT secret keys, and Ollama/Qdrant host settings from .env.
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
-
+from pydantic import Field
 
 class Settings(BaseSettings):
     # Application
     app_name: str = "KnowFlow AI"
     debug: bool = True
-
+    # conversational RAG
+    conversation_history_max_messages: int = Field(default=20,gt=0,multiple_of=2)
     # Database
     database_url: str = "sqlite+aiosqlite:///./data/sqlite/knowflow.db"
 

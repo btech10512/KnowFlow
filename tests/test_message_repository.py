@@ -6,7 +6,7 @@ from knowflowai.models import User, Conversation, Message
 from knowflowai.repositories.conversation_repository import ConversationRepository
 from knowflowai.repositories.message_repository import MessageRepository
 from knowflowai.repositories.user_repository import UserRepository
-
+from datetime import datetime, timedelta, timezone
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
 
 @pytest_asyncio.fixture
@@ -203,3 +203,34 @@ async def test_create_does_not_commit_transaction(session):
     result = await repo.get_by_id(message_id)
 
     assert result is None
+
+@pytest.mark.asyncio
+async def test_get_latest_messages_with_limit(session):
+    conversation = await create_test_conversation(session)
+    repo = MessageRepository(session)
+
+    messages = []
+    base_time = datetime.now(timezone.utc)
+    for i in range(6):
+        message = await repo.create(
+            Message(
+                conversation_id=conversation.id,
+                sender="user" if i % 2 == 0 else "assistant",
+                content=f"Message {i + 1}",
+                created_at=base_time + timedelta(seconds=i),
+            )
+        )
+        messages.append(message)
+
+    latest_messages = await repo.get_by_conversation_id(
+        conversation_id=conversation.id,
+        limit=4,
+    )
+
+    assert len(latest_messages) == 4
+    assert [message.content for message in latest_messages] == [
+        "Message 3",
+        "Message 4",
+        "Message 5",
+        "Message 6",
+    ]

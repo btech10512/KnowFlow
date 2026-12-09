@@ -50,7 +50,7 @@ from knowflowai.repositories.user_repository import UserRepository
 from knowflowai.services.user_service import UserService
 from knowflowai.services.token_service import decode_access_token
 from knowflowai.exceptions.user_exceptions import InvalidCredentialsError
-
+from knowflowai.core.config import settings
 
 # Database session dependency
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
@@ -150,6 +150,7 @@ def get_conversational_rag_service(
     return ConversationalRAGService(
         conversation_service=conversation_service,
         orchestration_service=orchestration_service,
+        history_limit=settings.conversation_history_max_messages,
     )
 
 
