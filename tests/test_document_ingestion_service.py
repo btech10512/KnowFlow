@@ -21,7 +21,7 @@ from knowflowai.services.chunking_service import ChunkingService
 from knowflowai.services.embedding_service import EmbeddingService
 from knowflowai.services.vector_store_service import VectorStoreService
 
-from knowflowai.exceptions.document_exceptions import DocumentNotFoundError
+from knowflowai.exceptions.document_exceptions import DocumentNotFoundError, DocumentAlreadyProcessingError
 
 
 @pytest_asyncio.fixture
@@ -137,7 +137,7 @@ async def test_mark_processing_success(session):
 async def test_mark_processing_document_not_found(session):
     service = create_ingestion_service(session)
 
-    with pytest.raises(DocumentNotFoundError):
+    with pytest.raises(DocumentAlreadyProcessingError):
         await service._mark_processing(uuid.uuid4())
 
 

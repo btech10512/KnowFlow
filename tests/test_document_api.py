@@ -18,7 +18,10 @@ from knowflowai.repositories.document_repository import DocumentRepository
 # Ensure models are registered with SQLModel metadata.
 from knowflowai.models.user import User
 from knowflowai.models.document import Document
-
+from knowflowai.api.routes.document import get_document_ingestion_service
+from knowflowai.exceptions.document_exceptions import (
+    DocumentAlreadyProcessingError,
+)
 
 @pytest_asyncio.fixture
 async def session():
@@ -165,3 +168,27 @@ async def test_unsupported_file_upload_returns_400(client):
     data = response.json()
 
     assert data["error"]["code"] == "FILE_VALIDATION_ERROR"
+
+
+@pytest.mark.asyncio
+async def test_ingest_already_processing_returns_409(client):
+    headers = await authenticate_user(client)
+
+    class FakeIngestionService:
+        async def ingest_document(self, document_id, user_id):
+            raise DocumentAlreadyProcessingError()
+
+    app.dependency_overrides[get_document_ingestion_service] = (
+        lambda: FakeIngestionService()
+    )
+
+    response = await client.post(
+        f"/documents/{uuid.uuid4()}/ingest",
+        headers=headers,
+    )
+
+    assert response.status_code == 409
+
+    data = response.json()
+
+    assert data["error"]["code"] == "DOCUMENT_ALREADY_PROCESSING"

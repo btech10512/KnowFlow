@@ -21,6 +21,7 @@ from knowflowai.exceptions.parser_exceptions import (
 from knowflowai.exceptions.document_exceptions import (
     DocumentAlreadyExistsError,
     DocumentNotFoundError,
+    DocumentAlreadyProcessingError
 )
 
 
@@ -36,6 +37,7 @@ EXCEPTION_STATUS_MAP = {
     EmptyDocumentError: (422, "EMPTY_DOCUMENT"),
     DocumentParsingError: (422, "DOCUMENT_PARSING_ERROR"),
     ConversationNotFoundError: (404, "CONVERSATION_NOT_FOUND"),
+    DocumentAlreadyProcessingError: (409, "DOCUMENT_ALREADY_PROCESSING"),
 }
 
 

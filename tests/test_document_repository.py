@@ -268,7 +268,43 @@ async def test_update_status_with_total_chunks(session):
     assert updated is not None
     assert updated.status == DocumentStatus.COMPLETED
     assert updated.total_chunks == 10
+@pytest.mark.asyncio
+async def test_claim_for_ingestion_success(session):
+    user = await create_test_user(session)
+    repo = DocumentRepository(session)
 
+    document = await repo.create(create_test_document(user.id))
+
+    claimed = await repo.claim_for_ingestion(document.id)
+
+    assert claimed is not None
+    assert claimed.id == document.id
+    assert claimed.status == DocumentStatus.PROCESSING
+
+@pytest.mark.asyncio
+async def test_claim_for_ingestion_already_processing(session):
+    user = await create_test_user(session)
+    repo = DocumentRepository(session)
+
+    document = await repo.create(create_test_document(user.id))
+
+    await repo.update_status(
+        document.id,
+        DocumentStatus.PROCESSING,
+    )
+    await session.commit()
+
+    claimed = await repo.claim_for_ingestion(document.id)
+
+    assert claimed is None
+
+@pytest.mark.asyncio
+async def test_claim_for_ingestion_document_not_found(session):
+    repo = DocumentRepository(session)
+
+    claimed = await repo.claim_for_ingestion(uuid.uuid4())
+
+    assert claimed is None
 # import uuid
 # import pytest
 # from knowflowai.models.document import Document  # Adjust import paths to match your project

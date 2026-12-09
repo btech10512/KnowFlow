@@ -2,7 +2,7 @@ from sqlmodel import select
 from sqlalchemy.ext.asyncio import AsyncSession
 import uuid
 from knowflowai.models.document import Document, DocumentStatus
-
+from sqlalchemy import update
 
 class DocumentRepository:
     def __init__(self, session: AsyncSession):
@@ -85,3 +85,26 @@ class DocumentRepository:
         result = await self.session.execute(statement)
 
         return result.scalars().first()
+
+    async def claim_for_ingestion(self, document_id: uuid.UUID,) -> Document | None:
+        statement = (
+        update(Document)
+        .where(
+            Document.id == document_id,
+            Document.status == DocumentStatus.PENDING,
+        )
+        .values(status=DocumentStatus.PROCESSING)
+        .execution_options(synchronize_session="fetch")
+    )
+
+        result = await self.session.execute(statement)
+
+        if result.rowcount != 1:
+            return None
+
+        await self.session.commit()
+
+        document = await self.get_by_id(document_id)
+
+        return document
+            

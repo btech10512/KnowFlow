@@ -1,6 +1,6 @@
 import hashlib
 import uuid
-from knowflowai.exceptions.document_exceptions import DocumentNotFoundError
+from knowflowai.exceptions.document_exceptions import DocumentNotFoundError, DocumentAlreadyProcessingError
 from knowflowai.models.document import Document, DocumentStatus, DocumentChunk
 from knowflowai.services.document_service import DocumentService
 from knowflowai.services.document_parser_service import DocumentParserService
@@ -123,15 +123,15 @@ class DocumentIngestionService:
         return document
 
     async def _mark_processing(self, document_id: uuid.UUID):
-        document = await self.document_service.document_repository.update_status(
+        document = await self.document_service.document_repository.claim_for_ingestion(
             document_id=document_id,
-            status=DocumentStatus.PROCESSING,
+            # status=DocumentStatus.PROCESSING,
         )
 
         if document is None:
-            raise DocumentNotFoundError()
+            raise DocumentAlreadyProcessingError()
 
-        await self.document_service.document_repository.session.commit()
+        # await self.document_service.document_repository.session.commit()
 
         return document
 
