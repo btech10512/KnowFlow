@@ -46,7 +46,7 @@ async def test_save_file_unsupported_extension(file_service):
 
 @pytest.mark.asyncio
 async def test_save_file_exceeds_size_limit(file_service):
-    content = b"a" * (10 * 1024 * 1024 + 1)
+    content = b"a" * (100 * 1024 * 1024 + 1)
 
     file = UploadFile(
         filename="large.txt",

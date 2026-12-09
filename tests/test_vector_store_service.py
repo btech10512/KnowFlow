@@ -283,3 +283,61 @@ def test_search_rejects_empty_document_id(vector_store):
             user_id="user-1",
             document_id="",
         )
+
+def test_search_with_score_threshold(vector_store):
+    service = vector_store
+
+    service.store_embedding(
+        text="FastAPI is a Python web framework.",
+        embedding=[0.1] * 768,
+        document_id="doc-1",
+        user_id="user-1",
+        chunk_index=0,
+    )
+
+    service.store_embedding(
+        text="Python is a programming language.",
+        embedding=[0.2] * 768,
+        document_id="doc-1",
+        user_id="user-1",
+        chunk_index=1,
+    )
+
+    results = service.search(
+        query_embedding=[0.1] * 768,
+        user_id="user-1",
+        score_threshold=0.9,
+    )
+
+    assert all(point.score >= 0.9 for point in results)
+
+def test_search_without_score_threshold(vector_store):
+    service = vector_store
+
+    service.store_embedding(
+        text="FastAPI is a Python web framework.",
+        embedding=[0.1] * 768,
+        document_id="doc-1",
+        user_id="user-1",
+        chunk_index=0,
+    )
+
+    results = service.search(
+        query_embedding=[0.1] * 768,
+        user_id="user-1",
+    )
+
+    assert len(results) == 1
+
+def test_search_rejects_invalid_score_threshold(vector_store):
+    service = vector_store
+
+    with pytest.raises(
+        ValueError,
+        match="Score threshold must be between 0 and 1",
+    ):
+        service.search(
+            query_embedding=[0.1] * 768,
+            user_id="user-1",
+            score_threshold=1.5,
+        )

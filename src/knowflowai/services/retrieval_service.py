@@ -21,7 +21,8 @@ class RetrievalService:
         question: str,
         user_id: str,
         limit: int = 5,
-        document_id: str | None = None
+        document_id: str | None = None,
+        score_threshold: float | None = None
     ) -> RetrievalResponse:
 
         if not question or not question.strip():
@@ -31,6 +32,8 @@ class RetrievalService:
             raise ValueError("User ID cannot be empty")
         if document_id is not None and not document_id.strip():
             raise ValueError("Document ID cannot be empty")
+        if score_threshold is not None and not 0 <= score_threshold <= 1:
+            raise ValueError("Score threshold must be between 0 and 1")
         if limit <= 0:
             raise ValueError("Limit must be greater than zero")
 
@@ -42,7 +45,8 @@ class RetrievalService:
             query_embedding=query_embedding,
             user_id=user_id,
             limit=limit,
-            document_id=document_id
+            document_id=document_id,
+            score_threshold=score_threshold
         )
 
         retrieved_chunks = [

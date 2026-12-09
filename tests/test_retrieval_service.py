@@ -49,6 +49,7 @@ def test_retrieve_success(retrieval_service):
         question=question,
         user_id=user_id,
         limit=3,
+        
     )
     embedding_service.generate_embedding.assert_called_once_with(question)
     # vector_store_service.search.return_value = expected_results
@@ -59,6 +60,7 @@ def test_retrieve_success(retrieval_service):
         user_id=user_id,
         limit=3,
         document_id=None,
+        score_threshold=None,
     )
 
     assert isinstance(results, RetrievalResponse)
@@ -181,6 +183,7 @@ def test_retrieve_without_document_id(retrieval_service):
         user_id="user-123",
         limit=5,
         document_id=None,
+        score_threshold=None,
     )
 
     assert results.total_results == 0
@@ -204,6 +207,7 @@ def test_retrieve_with_document_id(retrieval_service):
         user_id="user-123",
         limit=5,
         document_id=document_id,
+        score_threshold=None,
     )
 
     assert results.total_results == 0
@@ -217,6 +221,42 @@ def test_retrieve_rejects_empty_document_id(retrieval_service):
             question="What is FastAPI?",
             user_id="user-123",
             document_id="",
+        )
+
+    embedding_service.generate_embedding.assert_not_called()
+    vector_store_service.search.assert_not_called()
+
+def test_retrieve_with_score_threshold(retrieval_service):
+    service, embedding_service, vector_store_service = retrieval_service
+
+    embedding_service.generate_embedding.return_value = [0.1] * 768
+    vector_store_service.search.return_value = []
+
+    service.retrieve(
+        question="What is FastAPI?",
+        user_id="user-123",
+        score_threshold=0.7,
+    )
+
+    vector_store_service.search.assert_called_once_with(
+        query_embedding=[0.1] * 768,
+        user_id="user-123",
+        limit=5,
+        document_id=None,
+        score_threshold=0.7,
+    )
+
+def test_retrieve_rejects_invalid_score_threshold(retrieval_service):
+    service, embedding_service, vector_store_service = retrieval_service
+
+    with pytest.raises(
+        ValueError,
+        match="Score threshold must be between 0 and 1",
+    ):
+        service.retrieve(
+            question="What is FastAPI?",
+            user_id="user-123",
+            score_threshold=1.5,
         )
 
     embedding_service.generate_embedding.assert_not_called()
