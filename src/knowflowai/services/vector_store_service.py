@@ -98,7 +98,8 @@ class VectorStoreService:
         self,
         query_embedding: list[float],
         user_id: str,
-        limit: int = 5
+        limit: int = 5,
+        document_id: str | None = None
     ):
         """Search for semantically similar chunks belonging to a user."""
         if len(query_embedding) != self.VECTOR_SIZE:
@@ -109,17 +110,26 @@ class VectorStoreService:
 
         if limit <= 0:
             raise ValueError("Limit must be greater than zero")
+        filters = [
+            models.FieldCondition(
+                key="user_id",
+                match=models.MatchValue(value=user_id),
+            )
+        ]
+        if document_id is not None:
+            if not document_id:
+                raise ValueError("Document ID cannot be empty")
+
+            filters.append(
+                models.FieldCondition(
+                    key="document_id",
+                    match=models.MatchValue(value=document_id),
+                )
+            )
         results = self.client.query_points(
             collection_name=self.COLLECTION_NAME,
             query=query_embedding,
-            query_filter=models.Filter(
-                must=[
-                    models.FieldCondition(
-                        key="user_id",
-                        match=models.MatchValue(value=user_id)
-                    )
-                ]
-            ),
+            query_filter=models.Filter(must=filters),
             limit=limit,
             with_payload=True
         )

@@ -215,3 +215,71 @@ def test_store_embedding_rejects_empty_user_id(vector_store):
             user_id="",
             chunk_index=0
         )
+
+def test_search_without_document_id(vector_store):
+    service = vector_store
+
+    embedding = [0.1] * 768
+
+    service.store_embedding(
+        text="FastAPI documentation",
+        embedding=embedding,
+        document_id="doc-1",
+        user_id="user-1",
+        chunk_index=0,
+    )
+
+    service.store_embedding(
+        text="Qdrant documentation",
+        embedding=embedding,
+        document_id="doc-2",
+        user_id="user-1",
+        chunk_index=0,
+    )
+
+    results = service.search(
+        query_embedding=embedding,
+        user_id="user-1",
+    )
+
+    assert len(results) == 2
+
+def test_search_with_document_id(vector_store):
+    service = vector_store
+
+    embedding = [0.1] * 768
+
+    service.store_embedding(
+        text="FastAPI documentation",
+        embedding=embedding,
+        document_id="doc-1",
+        user_id="user-1",
+        chunk_index=0,
+    )
+
+    service.store_embedding(
+        text="Qdrant documentation",
+        embedding=embedding,
+        document_id="doc-2",
+        user_id="user-1",
+        chunk_index=0,
+    )
+
+    results = service.search(
+        query_embedding=embedding,
+        user_id="user-1",
+        document_id="doc-1",
+    )
+
+    assert len(results) == 1
+    assert results[0].payload["document_id"] == "doc-1"
+
+def test_search_rejects_empty_document_id(vector_store):
+    service = vector_store
+
+    with pytest.raises(ValueError, match="Document ID cannot be empty"):
+        service.search(
+            query_embedding=[0.1] * 768,
+            user_id="user-1",
+            document_id="",
+        )
