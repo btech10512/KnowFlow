@@ -702,3 +702,61 @@ async def test_ingest_document_with_no_chunks(session):
     assert updated_document.status == DocumentStatus.FAILED
     service._generate_embeddings.assert_not_called()
     service.vector_store_service.store_embeddings.assert_not_called()
+
+@pytest.mark.asyncio
+async def test_ingest_document_cleanup_failure_preserves_original_error(
+    session,
+):
+    user = await create_test_user(session)
+    document = await DocumentRepository(session).create(
+        create_test_document(user.id)
+    )
+
+    document_id = document.id
+    user_id = user.id
+
+    service = create_ingestion_service(session)
+
+    service._extract_text = MagicMock(
+        side_effect=RuntimeError("Original parser failure")
+    )
+
+    # Force cleanup to fail as well.
+    service.vector_store_service.delete_document_vectors.side_effect = (
+        RuntimeError("Qdrant cleanup failure")
+    )
+
+    # Make vector storage cleanup necessary.
+    service._extract_text.side_effect = None
+    service._extract_text.return_value = "Some document text"
+    service._create_chunks = MagicMock(
+        return_value=["First chunk"]
+    )
+    service._generate_embeddings = MagicMock(
+        return_value=[[0.1, 0.2, 0.3]]
+    )
+    service._store_embeddings = MagicMock(
+        return_value=["point-1"]
+    )
+    service._save_chunk_metadata = AsyncMock(
+        side_effect=RuntimeError("Original metadata failure")
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="Original metadata failure",
+    ) as exc_info:
+        await service.ingest_document(
+            document_id=document_id,
+            user_id=user_id,
+        )
+
+    assert any(
+        "Qdrant cleanup failure" in note
+        for note in exc_info.value.__notes__
+    )
+
+    service.vector_store_service.delete_document_vectors.assert_called_once_with(
+        document_id=str(document_id),
+        user_id=str(user_id),
+    )

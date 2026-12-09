@@ -305,6 +305,41 @@ async def test_claim_for_ingestion_document_not_found(session):
     claimed = await repo.claim_for_ingestion(uuid.uuid4())
 
     assert claimed is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "status",
+    [
+        DocumentStatus.COMPLETED,
+        DocumentStatus.FAILED,
+    ],
+)
+async def test_claim_for_ingestion_rejects_terminal_statuses(
+    session,
+    status,
+):
+    user = await create_test_user(session)
+    repo = DocumentRepository(session)
+
+    document = await repo.create(create_test_document(user.id))
+
+    await repo.update_status(
+        document.id,
+        status,
+    )
+    await session.commit()
+
+    claimed = await repo.claim_for_ingestion(document.id)
+
+    assert claimed is None
+
+    persisted_document = await repo.get_by_id(document.id)
+    assert persisted_document.status == status
+
+
+
+
 # import uuid
 # import pytest
 # from knowflowai.models.document import Document  # Adjust import paths to match your project
