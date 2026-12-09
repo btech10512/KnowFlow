@@ -43,16 +43,6 @@ class DocumentIngestionService:
 
         return document
 
-    async def _mark_processing(self, document_id: uuid.UUID):
-        document = await self.document_service.document_repository.update_status(
-            document_id=document_id,
-            status=DocumentStatus.PROCESSING,
-        )
-
-        if document is None:
-            raise DocumentNotFoundError()
-
-        return document
 
     def _extract_text(self, document: Document) -> str:
         return self.parser_service.extract_text(document.file_path)

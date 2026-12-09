@@ -84,3 +84,29 @@ def test_invalid_pdf(parser, tmp_path):
 
     with pytest.raises(DocumentParsingError):
         parser.extract_text(str(file_path))
+
+
+def test_invalid_utf8_txt_file(parser, tmp_path):
+    file_path = tmp_path / "invalid.txt"
+    file_path.write_bytes(b"\xff\xfe\xfa")
+
+    with pytest.raises(DocumentParsingError):
+        parser.extract_text(str(file_path))
+
+
+def test_corrupted_docx_file(parser, tmp_path):
+    file_path = tmp_path / "corrupted.docx"
+    file_path.write_bytes(b"This is not a valid DOCX file")
+
+    with pytest.raises(DocumentParsingError):
+        parser.extract_text(str(file_path))
+
+
+def test_empty_docx_file(parser, tmp_path):
+    file_path = tmp_path / "empty.docx"
+
+    document = DocxDocument()
+    document.save(file_path)
+
+    with pytest.raises(EmptyDocumentError):
+        parser.extract_text(str(file_path))
