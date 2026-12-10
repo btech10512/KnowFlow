@@ -4,7 +4,10 @@ from unittest.mock import MagicMock
 from datetime import datetime, timedelta
 import pytest
 import pytest_asyncio
-
+from knowflowai.schemas.evaluation import (
+    ChunkEvaluation,
+    RetrievalEvaluationSummary,
+)
 from httpx import AsyncClient, ASGITransport
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
 from sqlalchemy.orm import sessionmaker
@@ -49,6 +52,7 @@ def mock_orchestration_service():
         answer="The document discusses machine learning.",
         sources=[],
         total_sources=0,
+        retrieval_evaluation=None,
     )
 
     return service
@@ -206,10 +210,11 @@ async def test_rag_query_uses_authenticated_user_id(
             "password": "password123",
         },
     )
+    assert user_a_response.status_code == 201
     user_a_id = user_a_response.json()["id"]
 
     # Register User B
-    await client.post(
+    user_b_response = await client.post(
         "/auth/register",
         json={
             "full_name": "User B",
@@ -217,6 +222,8 @@ async def test_rag_query_uses_authenticated_user_id(
             "password": "password123",
         },
     )
+    assert user_b_response.status_code == 201
+    user_b_id = user_b_response.json()["id"]
 
     # Login as User B
     login_response = await client.post(
@@ -226,20 +233,29 @@ async def test_rag_query_uses_authenticated_user_id(
             "password": "password123",
         },
     )
+    assert login_response.status_code == 200
 
-    user_b_id = login_response.json().get("id")
+    token = login_response.json()["access_token"]
 
-    # Login response may not contain the user ID.
-    # Get it from the registration response instead.
-    if user_b_id is None:
-        user_b_response = await client.post(
-            "/auth/login",
-            json={
-                "email": "userb@example.com",
-                "password": "password123",
-            },
-        )
-        assert user_b_response.status_code == 200
+    # Send RAG query as User B
+    response = await client.post(
+        "/rag/query",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "query": "What is the main topic?",
+            "limit": 5,
+        },
+    )
+
+    assert response.status_code == 200
+
+    # Verify orchestration receives User B's ID, not User A's.
+    mock_orchestration_service.answer.assert_called_once()
+
+    call_kwargs = mock_orchestration_service.answer.call_args.kwargs
+
+    assert call_kwargs["user_id"] == user_b_id
+    assert call_kwargs["user_id"] != user_a_id
 
         # The registration response is captured below in the corrected setup.
 
@@ -570,3 +586,144 @@ async def test_conversational_rag_uses_configured_history_limit(
     )
 
     assert call_kwargs["limit"] == 20
+
+
+@pytest.mark.asyncio
+async def test_rag_query_returns_retrieval_evaluation_metrics(
+    client,
+    mock_orchestration_service,
+):
+    token, _ = await register_and_login(
+        client,
+        "evaluation@example.com",
+    )
+
+    mock_orchestration_service.answer.return_value = RAGResponse(
+        query="What is RAG?",
+        answer="RAG retrieves relevant information.",
+        sources=[],
+        total_sources=0,
+        retrieval_evaluation=RetrievalEvaluationSummary(
+            total_chunks=3,
+            relevant_chunks=2,
+            rejected_chunks=1,
+            evaluations=[
+                ChunkEvaluation(
+                    chunk_position=0,
+                    is_relevant=True,
+                    reason="Explains RAG.",
+                ),
+                ChunkEvaluation(
+                    chunk_position=1,
+                    is_relevant=True,
+                    reason="Explains retrieval.",
+                ),
+                ChunkEvaluation(
+                    chunk_position=2,
+                    is_relevant=False,
+                    reason="Unrelated content.",
+                ),
+            ],
+        ),
+    )
+
+    response = await client.post(
+        "/rag/query",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "query": "What is RAG?",
+            "limit": 5,
+        },
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+    evaluation = data["retrieval_evaluation"]
+
+    assert evaluation["total_chunks"] == 3
+    assert evaluation["relevant_chunks"] == 2
+    assert evaluation["rejected_chunks"] == 1
+    assert len(evaluation["evaluations"]) == 3
+
+    assert evaluation["evaluations"][0]["is_relevant"] is True
+    assert evaluation["evaluations"][2]["is_relevant"] is False
+
+
+@pytest.mark.asyncio
+async def test_conversational_rag_returns_retrieval_evaluation_metrics(
+    client,
+    session,
+    mock_orchestration_service,
+):
+    from knowflowai.repositories.conversation_repository import (
+        ConversationRepository,
+    )
+    from knowflowai.services.conversation_service import ConversationService
+
+    token, user_id = await register_and_login(
+        client,
+        "conversation-evaluation@example.com",
+    )
+
+    conversation_service = ConversationService(
+        session=session,
+        conversation_repository=ConversationRepository(session),
+        message_repository=MessageRepository(session),
+    )
+
+    conversation = await conversation_service.create_conversation(
+        user_id,
+        "Evaluation metrics test",
+    )
+
+    mock_orchestration_service.answer.return_value = RAGResponse(
+        query="What is RAG?",
+        answer="RAG retrieves relevant information.",
+        sources=[],
+        total_sources=0,
+        retrieval_evaluation=RetrievalEvaluationSummary(
+            total_chunks=3,
+            relevant_chunks=2,
+            rejected_chunks=1,
+            evaluations=[
+                ChunkEvaluation(
+                    chunk_position=0,
+                    is_relevant=True,
+                    reason="Explains RAG.",
+                ),
+                ChunkEvaluation(
+                    chunk_position=1,
+                    is_relevant=True,
+                    reason="Explains retrieval.",
+                ),
+                ChunkEvaluation(
+                    chunk_position=2,
+                    is_relevant=False,
+                    reason="Unrelated content.",
+                ),
+            ],
+        ),
+    )
+
+    response = await client.post(
+        f"/rag/conversations/{conversation.id}/query",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "query": "What is RAG?",
+            "limit": 5,
+        },
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+    evaluation = data["retrieval_evaluation"]
+
+    assert evaluation["total_chunks"] == 3
+    assert evaluation["relevant_chunks"] == 2
+    assert evaluation["rejected_chunks"] == 1
+    assert len(evaluation["evaluations"]) == 3
+
+    assert evaluation["evaluations"][0]["is_relevant"] is True
+    assert evaluation["evaluations"][2]["is_relevant"] is False
