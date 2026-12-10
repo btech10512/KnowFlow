@@ -3,6 +3,8 @@ from knowflowai.schemas.evaluation import (
     ChunkEvaluation,
     RetrievalEvaluationResponse,
 )
+import json
+import re
 import pytest
 import pytest_asyncio
 from knowflowai.llm.factory import get_llm_provider
@@ -42,7 +44,34 @@ from knowflowai.schemas.rag import RAGRequest
 from knowflowai.services.context_builder_service import ContextBuilderService
 from knowflowai.services.generation_service import GenerationService
 from knowflowai.services.orchestration_service import OrchestrationService
+class DeterministicLLMProvider:
 
+    def generate(self, prompt: str) -> str:
+
+        if "You are a relevance evaluator" in prompt:
+            positions = re.findall(r"Chunk (\d+):", prompt)
+
+            return json.dumps({
+                "evaluations": [
+                    {
+                        "chunk_position": int(position),
+                        "is_relevant": True,
+                        "reason": "Contains information relevant to the question.",
+                    }
+                    for position in positions
+                ]
+            })
+
+        if "query rewriting assistant" in prompt:
+            return "Which technologies does KnowFlowAI use?"
+
+        if "search query refinement assistant" in prompt:
+            return "KnowFlowAI technologies and architecture"
+
+        return (
+            "KnowFlowAI uses FastAPI, SQLite, Ollama, "
+            "embeddings, and Qdrant."
+        )
 
 @pytest_asyncio.fixture
 async def retrieval_setup(tmp_path):
@@ -134,8 +163,8 @@ async def test_complete_rag_orchestration(retrieval_setup):
     assert ingested_document.status.value == "completed"
 
     # 2. Construct the orchestration service using real dependencies.
-    llm_provider = get_llm_provider()
-    
+    # llm_provider = get_llm_provider()
+    llm_provider = DeterministicLLMProvider()
     retrieval_evaluator_service = RetrievalEvaluatorService(
         llm_provider=llm_provider,
     )

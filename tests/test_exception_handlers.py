@@ -7,6 +7,13 @@ from httpx import AsyncClient, ASGITransport
 
 from knowflowai.api.exception_handlers import register_exception_handlers
 
+from knowflowai.exceptions.conversation_exceptions import (
+    ConversationNotFoundError,
+)
+from knowflowai.exceptions.document_exceptions import (
+    DocumentAlreadyProcessingError,
+)
+
 from knowflowai.exceptions.user_exceptions import (
     UserAlreadyExistsError,
     UserNotFoundError,
@@ -59,6 +66,12 @@ async def client(app):
         (UnsupportedDocumentFormatError, 415, "UNSUPPORTED_DOCUMENT_FORMAT"),
         (EmptyDocumentError, 422, "EMPTY_DOCUMENT"),
         (DocumentParsingError, 422, "DOCUMENT_PARSING_ERROR"),
+
+        (ConversationNotFoundError, 404, "CONVERSATION_NOT_FOUND"),
+        (DocumentAlreadyProcessingError, 409, "DOCUMENT_ALREADY_PROCESSING"),
+        (ConversationNotFoundError, 404, "CONVERSATION_NOT_FOUND"),
+        (DocumentAlreadyProcessingError, 409, "DOCUMENT_ALREADY_PROCESSING"),
+
     ],
 )
 @pytest.mark.asyncio
@@ -105,3 +118,21 @@ async def test_unexpected_exception_returns_safe_response(
         "An unexpected error occurred."
     )
     assert "Sensitive internal information" not in response.text
+
+
+
+@pytest.mark.asyncio
+async def test_domain_exception_handler_supports_subclasses(app, client):
+    class CustomDocumentParsingError(DocumentParsingError):
+        pass
+
+    async def raise_exception():
+        raise CustomDocumentParsingError("Custom parsing failure")
+
+    app.add_api_route("/test-subclass", raise_exception)
+
+    response = await client.get("/test-subclass")
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "DOCUMENT_PARSING_ERROR"
+    assert response.json()["error"]["message"] == "Custom parsing failure"
