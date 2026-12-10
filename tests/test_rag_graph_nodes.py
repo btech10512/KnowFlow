@@ -13,6 +13,8 @@ from knowflowai.schemas.generation import (
     GenerationResponse,
     ConversationHistoryMessage,
 )
+from knowflowai.schemas.retrieval import RetrievalResponse, RetrievedChunk
+from knowflowai.graphs.nodes import evaluate_retrieval_node
 from knowflowai.schemas.evaluation import (
     ChunkEvaluation,
     RetrievalEvaluationResponse,
@@ -265,33 +267,49 @@ def test_fallback_node_preserves_query():
     assert result["generation_result"].query == "Explain vector databases"
 
 
+
 def test_rag_graph_generates_answer_when_context_exists():
     query_rewriter_service = Mock()
     query_rewriter_service.rewrite.return_value = (
         "What is retrieval augmented generation?"
     )
+
     retrieval_service = Mock()
     context_builder_service = Mock()
     generation_service = Mock()
     retrieval_evaluator_service = Mock()
 
+    retrieved_chunk = RetrievedChunk(
+        text="RAG combines retrieval and generation.",
+        document_id=uuid.uuid4(),
+        chunk_index=0,
+        score=0.95,
+    )
+
+    retrieval_service.retrieve.return_value = RetrievalResponse(
+        query="What is retrieval augmented generation?",
+        results=[retrieved_chunk],
+        total_results=1,
+    )
+
     retrieval_evaluator_service.evaluate.return_value = (
         RetrievalEvaluationResponse(
-            evaluations=[]
+            evaluations=[
+                ChunkEvaluation(
+                    chunk_position=0,
+                    is_relevant=True,
+                    reason="Directly explains RAG.",
+                )
+            ]
         )
-    )
-    retrieval_service.retrieve.return_value = RetrievalResponse(
-        query="What is RAG?",
-        results=[],
-        total_results=0,
     )
 
     context_builder_service.build_context.return_value = ContextResponse(
-        query="What is RAG?",
+        query="What is retrieval augmented generation?",
         context="RAG combines retrieval and generation.",
         sources=[
             ContextSource(
-                document_id=uuid.uuid4(),
+                document_id=retrieved_chunk.document_id,
                 chunk_index=0,
                 score=0.95,
             )
@@ -320,6 +338,7 @@ def test_rag_graph_generates_answer_when_context_exists():
         "score_threshold": None,
         "conversation_history": [],
     })
+
     retrieval_service.retrieve.assert_called_once_with(
         question="What is retrieval augmented generation?",
         user_id="user-123",
@@ -328,23 +347,31 @@ def test_rag_graph_generates_answer_when_context_exists():
         score_threshold=None,
     )
 
-# Generation must retain the original user question.
+    retrieval_evaluator_service.evaluate.assert_called_once()
+
+    evaluated_retrieval = (
+        context_builder_service.build_context.call_args.args[0]
+    )
+
+    assert evaluated_retrieval.results == [retrieved_chunk]
+    assert evaluated_retrieval.total_results == 1
+
     generation_request = generation_service.generate.call_args.args[0]
 
     assert generation_request.query == "How does it work?"
 
-# Rewriter must receive the original query and history.
     query_rewriter_service.rewrite.assert_called_once_with(
         query="How does it work?",
         conversation_history=[],
     )
+
     assert result["generation_result"].answer == (
         "RAG combines retrieval and generation."
     )
 
-    retrieval_service.retrieve.assert_called_once()
     context_builder_service.build_context.assert_called_once()
     generation_service.generate.assert_called_once()
+
 
 
 def test_rag_graph_uses_fallback_when_no_context_exists():
@@ -473,3 +500,256 @@ def test_retrieve_node_uses_rewritten_query():
         score_threshold=None,
     )
 
+
+
+def test_evaluate_retrieval_node_filters_irrelevant_chunks():
+    evaluator = Mock()
+
+    chunk_1 = RetrievedChunk(
+        text="RAG combines retrieval and generation.",
+        document_id=uuid.uuid4(),
+        chunk_index=0,
+        score=0.95,
+    )
+    chunk_2 = RetrievedChunk(
+        text="Unrelated information about cooking.",
+        document_id=uuid.uuid4(),
+        chunk_index=1,
+        score=0.80,
+    )
+    chunk_3 = RetrievedChunk(
+        text="RAG retrieves relevant document chunks.",
+        document_id=uuid.uuid4(),
+        chunk_index=2,
+        score=0.90,
+    )
+
+    retrieval = RetrievalResponse(
+        query="What is RAG?",
+        results=[chunk_1, chunk_2, chunk_3],
+        total_results=3,
+    )
+
+    evaluation = RetrievalEvaluationResponse(
+        evaluations=[
+            ChunkEvaluation(
+                chunk_position=0,
+                is_relevant=True,
+                reason="Explains RAG.",
+            ),
+            ChunkEvaluation(
+                chunk_position=1,
+                is_relevant=False,
+                reason="Unrelated to RAG.",
+            ),
+            ChunkEvaluation(
+                chunk_position=2,
+                is_relevant=True,
+                reason="Explains retrieval.",
+            ),
+        ]
+    )
+
+    evaluator.evaluate.return_value = evaluation
+
+    state = {"retrieval_result": retrieval}
+
+    result = evaluate_retrieval_node(state, evaluator)
+
+    assert result["retrieval_evaluation"] == evaluation
+
+    evaluated = result["evaluated_retrieval_result"]
+
+    assert evaluated.results == [chunk_1, chunk_3]
+    assert evaluated.total_results == 2
+    assert evaluated.query == "What is RAG?"
+
+    # Original retrieval result must remain unchanged.
+    assert retrieval.results == [chunk_1, chunk_2, chunk_3]
+
+
+def test_evaluate_retrieval_node_when_all_chunks_are_irrelevant():
+    evaluator = Mock()
+
+    retrieval = RetrievalResponse(
+        query="What is RAG?",
+        results=[
+            RetrievedChunk(
+                text="Cooking information.",
+                document_id=uuid.uuid4(),
+                chunk_index=0,
+                score=0.90,
+            ),
+            RetrievedChunk(
+                text="Travel information.",
+                document_id=uuid.uuid4(),
+                chunk_index=1,
+                score=0.85,
+            ),
+        ],
+        total_results=2,
+    )
+
+    evaluator.evaluate.return_value = RetrievalEvaluationResponse(
+        evaluations=[
+            ChunkEvaluation(
+                chunk_position=0,
+                is_relevant=False,
+                reason="Unrelated.",
+            ),
+            ChunkEvaluation(
+                chunk_position=1,
+                is_relevant=False,
+                reason="Unrelated.",
+            ),
+        ]
+    )
+
+    result = evaluate_retrieval_node(
+        {"retrieval_result": retrieval},
+        evaluator,
+    )
+
+    evaluated = result["evaluated_retrieval_result"]
+
+    assert evaluated.results == []
+    assert evaluated.total_results == 0
+    assert evaluated.query == "What is RAG?"
+
+
+def test_evaluate_retrieval_node_with_no_retrieved_chunks():
+    evaluator = Mock()
+
+    retrieval = RetrievalResponse(
+        query="What is RAG?",
+        results=[],
+        total_results=0,
+    )
+
+    evaluator.evaluate.return_value = RetrievalEvaluationResponse(
+        evaluations=[]
+    )
+
+    result = evaluate_retrieval_node(
+        {"retrieval_result": retrieval},
+        evaluator,
+    )
+
+    assert result["evaluated_retrieval_result"].results == []
+    assert result["evaluated_retrieval_result"].total_results == 0
+
+    evaluator.evaluate.assert_called_once_with(
+        query="What is RAG?",
+        retrieval=retrieval,
+    )
+
+
+def test_rag_graph_uses_fallback_when_all_chunks_are_irrelevant():
+    retrieval_service = Mock()
+    context_builder_service = Mock()
+    generation_service = Mock()
+    query_rewriter_service = Mock()
+    evaluator = Mock()
+
+    chunk = RetrievedChunk(
+        text="Unrelated cooking information.",
+        document_id=uuid.uuid4(),
+        chunk_index=0,
+        score=0.90,
+    )
+
+    retrieval_service.retrieve.return_value = RetrievalResponse(
+        query="What is RAG?",
+        results=[chunk],
+        total_results=1,
+    )
+
+    query_rewriter_service.rewrite.return_value = "What is RAG?"
+
+    evaluator.evaluate.return_value = RetrievalEvaluationResponse(
+        evaluations=[
+            ChunkEvaluation(
+                chunk_position=0,
+                is_relevant=False,
+                reason="Not relevant.",
+            )
+        ]
+    )
+
+    context_builder_service.build_context.return_value = ContextResponse(
+        query="What is RAG?",
+        context="",
+        sources=[],
+        total_sources=0,
+    )
+
+    graph = build_rag_graph(
+        retrieval_service,
+        context_builder_service,
+        generation_service,
+        query_rewriter_service,
+        evaluator,
+    )
+
+    result = graph.invoke({
+        "query": "What is RAG?",
+        "user_id": "user-123",
+        "limit": 5,
+        "document_id": None,
+        "score_threshold": None,
+        "conversation_history": [],
+    })
+
+    context_builder_service.build_context.assert_called_once()
+
+    evaluated_retrieval = (
+        context_builder_service.build_context.call_args.args[0]
+    )
+
+    assert evaluated_retrieval.results == []
+    assert evaluated_retrieval.total_results == 0
+
+    assert result["generation_result"].answer == FALLBACK_ANSWER
+    generation_service.generate.assert_not_called()
+
+
+def test_evaluate_retrieval_node_ignores_invalid_chunk_position():
+    evaluator = Mock()
+
+    chunk = RetrievedChunk(
+        text="RAG combines retrieval and generation.",
+        document_id=uuid.uuid4(),
+        chunk_index=0,
+        score=0.95,
+    )
+
+    retrieval = RetrievalResponse(
+        query="What is RAG?",
+        results=[chunk],
+        total_results=1,
+    )
+
+    evaluator.evaluate.return_value = RetrievalEvaluationResponse(
+        evaluations=[
+            ChunkEvaluation(
+                chunk_position=0,
+                is_relevant=True,
+                reason="Relevant.",
+            ),
+            ChunkEvaluation(
+                chunk_position=5,
+                is_relevant=True,
+                reason="Invalid position.",
+            ),
+        ]
+    )
+
+    result = evaluate_retrieval_node(
+        {"retrieval_result": retrieval},
+        evaluator,
+    )
+
+    evaluated = result["evaluated_retrieval_result"]
+
+    assert evaluated.results == [chunk]
+    assert evaluated.total_results == 1

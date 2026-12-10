@@ -106,7 +106,10 @@ def evaluate_retrieval_node(
     relevant_chunks = [
         retrieval_result.results[item.chunk_position]
         for item in evaluation.evaluations
-        if item.is_relevant
+        if (
+            item.is_relevant
+            and 0 <= item.chunk_position < len(retrieval_result.results)
+        ) 
     ]
 
     evaluated_retrieval = RetrievalResponse(
