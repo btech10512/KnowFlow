@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     llm_base_url: str = "http://localhost:11434"
     llm_model: str = "qwen2.5:7b"
     llm_api_key: str | None = None
+    llm_timeout_seconds: float = Field(default=60.0, gt=0)
     # Qdrant
     qdrant_path: str = "./data/qdrant"
 
