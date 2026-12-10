@@ -653,26 +653,29 @@ def test_evaluate_retrieval_node_filters_irrelevant_chunks():
     assert retrieval.results == [chunk_1, chunk_2, chunk_3]
 
 
-def test_evaluate_retrieval_node_when_all_chunks_are_irrelevant():
+def test_rag_graph_uses_fallback_when_all_chunks_are_irrelevant():
+    retrieval_service = Mock()
+    context_builder_service = Mock()
+    generation_service = Mock()
+    query_rewriter_service = Mock()
     evaluator = Mock()
 
-    retrieval = RetrievalResponse(
+    chunk = RetrievedChunk(
+        text="Unrelated cooking information.",
+        document_id=uuid.uuid4(),
+        chunk_index=0,
+        score=0.90,
+    )
+
+    retrieval_service.retrieve.return_value = RetrievalResponse(
         query="What is RAG?",
-        results=[
-            RetrievedChunk(
-                text="Cooking information.",
-                document_id=uuid.uuid4(),
-                chunk_index=0,
-                score=0.90,
-            ),
-            RetrievedChunk(
-                text="Travel information.",
-                document_id=uuid.uuid4(),
-                chunk_index=1,
-                score=0.85,
-            ),
-        ],
-        total_results=2,
+        results=[chunk],
+        total_results=1,
+    )
+
+    query_rewriter_service.rewrite.return_value = "What is RAG?"
+    query_rewriter_service.refine.return_value = (
+        "RAG information retrieval architecture"
     )
 
     evaluator.evaluate.return_value = RetrievalEvaluationResponse(
@@ -680,26 +683,62 @@ def test_evaluate_retrieval_node_when_all_chunks_are_irrelevant():
             ChunkEvaluation(
                 chunk_position=0,
                 is_relevant=False,
-                reason="Unrelated.",
-            ),
-            ChunkEvaluation(
-                chunk_position=1,
-                is_relevant=False,
-                reason="Unrelated.",
-            ),
+                reason="Not relevant.",
+            )
         ]
     )
 
-    result = evaluate_retrieval_node(
-        {"retrieval_result": retrieval},
+    context_builder_service.build_context.return_value = ContextResponse(
+        query="What is RAG?",
+        context="",
+        sources=[],
+        total_sources=0,
+    )
+
+    graph = build_rag_graph(
+        retrieval_service,
+        context_builder_service,
+        generation_service,
+        query_rewriter_service,
         evaluator,
     )
 
-    evaluated = result["evaluated_retrieval_result"]
+    result = graph.invoke({
+        "query": "What is RAG?",
+        "user_id": "user-123",
+        "limit": 5,
+        "document_id": None,
+        "score_threshold": None,
+        "conversation_history": [],
+        "retrieval_retry_count": 0,
+    })
 
-    assert evaluated.results == []
-    assert evaluated.total_results == 0
-    assert evaluated.query == "What is RAG?"
+    # Initial retrieval + exactly one retry.
+    assert retrieval_service.retrieve.call_count == 2
+
+    assert retrieval_service.retrieve.call_args_list[0].kwargs["question"] == (
+        "What is RAG?"
+    )
+
+    assert retrieval_service.retrieve.call_args_list[1].kwargs["question"] == (
+        "RAG information retrieval architecture"
+    )
+
+    assert evaluator.evaluate.call_count == 2
+    query_rewriter_service.refine.assert_called_once()
+
+    context_builder_service.build_context.assert_called_once()
+
+    evaluated_retrieval = (
+        context_builder_service.build_context.call_args.args[0]
+    )
+
+    assert evaluated_retrieval.results == []
+    assert evaluated_retrieval.total_results == 0
+
+    assert result["generation_result"].answer == FALLBACK_ANSWER
+    generation_service.generate.assert_not_called()
+
 
 
 def test_evaluate_retrieval_node_with_no_retrieved_chunks():
@@ -964,3 +1003,149 @@ def test_route_after_refinement_when_query_unchanged(
     result = route_after_refinement(retry_state)
 
     assert result == "build_context"
+
+
+
+def test_rag_graph_generates_answer_after_successful_refinement():
+    retrieval_service = Mock()
+    context_builder_service = Mock()
+    generation_service = Mock()
+    query_rewriter_service = Mock()
+    evaluator = Mock()
+
+    document_id = uuid.uuid4()
+
+    first_chunk = RetrievedChunk(
+        text="Unrelated information about cooking.",
+        document_id=document_id,
+        chunk_index=0,
+        score=0.90,
+    )
+
+    second_chunk_1 = RetrievedChunk(
+        text="RAG retrieves relevant documents before generation.",
+        document_id=document_id,
+        chunk_index=1,
+        score=0.95,
+    )
+
+    second_chunk_2 = RetrievedChunk(
+        text="RAG uses retrieved context to generate grounded answers.",
+        document_id=document_id,
+        chunk_index=2,
+        score=0.92,
+    )
+
+    retrieval_service.retrieve.side_effect = [
+        RetrievalResponse(
+            query="What is RAG?",
+            results=[first_chunk],
+            total_results=1,
+        ),
+        RetrievalResponse(
+            query="RAG architecture and document retrieval",
+            results=[second_chunk_1, second_chunk_2],
+            total_results=2,
+        ),
+    ]
+
+    query_rewriter_service.rewrite.return_value = "What is RAG?"
+    query_rewriter_service.refine.return_value = (
+        "RAG architecture and document retrieval"
+    )
+
+    evaluator.evaluate.side_effect = [
+        RetrievalEvaluationResponse(
+            evaluations=[
+                ChunkEvaluation(
+                    chunk_position=0,
+                    is_relevant=False,
+                    reason="Unrelated.",
+                )
+            ]
+        ),
+        RetrievalEvaluationResponse(
+            evaluations=[
+                ChunkEvaluation(
+                    chunk_position=0,
+                    is_relevant=True,
+                    reason="Explains retrieval.",
+                ),
+                ChunkEvaluation(
+                    chunk_position=1,
+                    is_relevant=True,
+                    reason="Explains grounded generation.",
+                ),
+            ]
+        ),
+    ]
+
+    context_builder_service.build_context.return_value = ContextResponse(
+        query="RAG architecture and document retrieval",
+        context=(
+            "RAG retrieves relevant documents and uses them "
+            "to generate grounded answers."
+        ),
+        sources=[
+            ContextSource(
+                document_id=document_id,
+                chunk_index=1,
+                score=0.95,
+            ),
+            ContextSource(
+                document_id=document_id,
+                chunk_index=2,
+                score=0.92,
+            ),
+        ],
+        total_sources=2,
+    )
+
+    generation_service.generate.return_value = GenerationResponse(
+        query="What is RAG?",
+        answer="RAG retrieves documents and generates grounded answers.",
+    )
+
+    graph = build_rag_graph(
+        retrieval_service,
+        context_builder_service,
+        generation_service,
+        query_rewriter_service,
+        evaluator,
+    )
+
+    result = graph.invoke({
+        "query": "What is RAG?",
+        "user_id": "user-123",
+        "limit": 5,
+        "document_id": None,
+        "score_threshold": None,
+        "conversation_history": [],
+        "retrieval_retry_count": 0,
+    })
+
+    assert retrieval_service.retrieve.call_count == 2
+    assert evaluator.evaluate.call_count == 2
+
+    assert retrieval_service.retrieve.call_args_list[1].kwargs["question"] == (
+        "RAG architecture and document retrieval"
+    )
+
+    query_rewriter_service.refine.assert_called_once()
+
+    evaluated_retrieval = (
+        context_builder_service.build_context.call_args.args[0]
+    )
+
+    assert evaluated_retrieval.results == [
+        second_chunk_1,
+        second_chunk_2,
+    ]
+    assert evaluated_retrieval.total_results == 2
+
+    context_builder_service.build_context.assert_called_once()
+    generation_service.generate.assert_called_once()
+
+    assert result["generation_result"].answer == (
+        "RAG retrieves documents and generates grounded answers."
+    )
