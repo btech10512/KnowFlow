@@ -10,5 +10,6 @@ class RAGState(TypedDict):
     score_threshold: float | None
     conversation_history: list[ConversationHistoryMessage]
     retrieval_result: NotRequired[RetrievalResponse]
+    retrieval_query: NotRequired[str]
     context_result: NotRequired[ContextResponse]
     generation_result: NotRequired[GenerationResponse]

@@ -7,7 +7,7 @@ from knowflowai.services.generation_service import GenerationService
 
 from knowflowai.schemas.rag import RAGRequest, RAGResponse
 from knowflowai.schemas.generation import ConversationHistoryMessage
-
+from knowflowai.services.query_rewriter_service import QueryRewriterService
 
 class OrchestrationService:
 
@@ -16,11 +16,13 @@ class OrchestrationService:
         retrieval_service: RetrievalService,
         context_builder_service: ContextBuilderService,
         generation_service: GenerationService,
+        query_rewriter_service: QueryRewriterService,
     ):
         self.graph = build_rag_graph(
             retrieval_service=retrieval_service,
             context_builder_service=context_builder_service,
             generation_service=generation_service,
+            query_rewriter_service=query_rewriter_service,
         )
 
     def answer(

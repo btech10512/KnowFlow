@@ -2,7 +2,8 @@ import uuid
 
 import pytest
 import pytest_asyncio
-
+from knowflowai.llm.factory import get_llm_provider
+from knowflowai.services.query_rewriter_service import QueryRewriterService
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
 from sqlalchemy.pool import StaticPool
 from sqlmodel import SQLModel
@@ -131,12 +132,21 @@ async def test_complete_rag_orchestration(retrieval_setup):
     assert ingested_document.status.value == "completed"
 
     # 2. Construct the orchestration service using real dependencies.
+    llm_provider = get_llm_provider()
+
+    generation_service = GenerationService(
+        llm_provider=llm_provider,
+    )
+
+    query_rewriter_service = QueryRewriterService(
+        llm_provider=llm_provider,
+    )
+
     orchestration_service = OrchestrationService(
         retrieval_service=retrieval_service,
         context_builder_service=ContextBuilderService(),
-        generation_service=GenerationService(
-            model_name="qwen2.5:7b"
-        ),
+        generation_service=generation_service,
+        query_rewriter_service=query_rewriter_service,
     )
 
     # 3. Submit a question through the complete RAG pipeline.

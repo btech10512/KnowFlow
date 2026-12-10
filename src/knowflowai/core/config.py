@@ -17,11 +17,13 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 30
 
-    # Ollama
+    # LLM
     ollama_base_url: str = "http://localhost:11434"
-    llm_model: str = "qwen2.5:7b"
+    llm_provider: str = "ollama"
     embedding_model: str = "nomic-embed-text"
-
+    llm_base_url: str = "http://localhost:11434"
+    llm_model: str = "qwen2.5:7b"
+    llm_api_key: str | None = None
     # Qdrant
     qdrant_path: str = "./data/qdrant"
 

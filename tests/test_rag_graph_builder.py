@@ -14,6 +14,7 @@ def test_build_rag_graph_compiles():
         retrieval_service=Mock(),
         context_builder_service=Mock(),
         generation_service=Mock(),
+        query_rewriter_service=Mock(),
     )
 
     assert graph is not None
@@ -24,6 +25,7 @@ def test_build_rag_graph_contains_expected_nodes():
         retrieval_service=Mock(),
         context_builder_service=Mock(),
         generation_service=Mock(),
+        query_rewriter_service=Mock(),
     )
 
     graph_nodes = graph.get_graph().nodes

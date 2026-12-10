@@ -1,6 +1,6 @@
 
 from contextlib import asynccontextmanager
-
+from knowflowai.services.query_rewriter_service import QueryRewriterService
 from fastapi import FastAPI
 from knowflowai.api.exception_handlers import register_exception_handlers
 from knowflowai.api.routes.auth import router as auth_router
@@ -16,6 +16,7 @@ from knowflowai.services.context_builder_service import ContextBuilderService
 from knowflowai.services.generation_service import GenerationService
 from knowflowai.services.orchestration_service import OrchestrationService
 from knowflowai.api.routes.rag import router as rag_router
+from knowflowai.llm.factory import get_llm_provider
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -39,15 +40,19 @@ async def lifespan(app: FastAPI):
 
     context_builder_service = ContextBuilderService()
 
-    generation_service = GenerationService(
-        model_name=settings.llm_model,
-        base_url=settings.ollama_base_url,
-    )
+    llm_provider = get_llm_provider()
 
+    generation_service = GenerationService(
+        llm_provider=llm_provider,
+    )
+    query_rewriter_service = QueryRewriterService(
+        llm_provider=llm_provider,
+    )
     orchestration_service = OrchestrationService(
         retrieval_service=retrieval_service,
         context_builder_service=context_builder_service,
         generation_service=generation_service,
+        query_rewriter_service=query_rewriter_service
     )
 
     # Make the orchestration service available to API dependencies.

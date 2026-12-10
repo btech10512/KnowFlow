@@ -22,11 +22,18 @@ def orchestration_dependencies():
     retrieval_service = MagicMock()
     context_builder_service = MagicMock()
     generation_service = MagicMock()
+    query_rewriter_service = MagicMock()
+
+    # Default behavior: preserve the original query.
+    query_rewriter_service.rewrite.side_effect = (
+        lambda query, conversation_history: query
+    )
 
     service = OrchestrationService(
         retrieval_service=retrieval_service,
         context_builder_service=context_builder_service,
         generation_service=generation_service,
+        query_rewriter_service=query_rewriter_service,
     )
 
     return (
@@ -34,6 +41,7 @@ def orchestration_dependencies():
         retrieval_service,
         context_builder_service,
         generation_service,
+        query_rewriter_service,
     )
 
 
@@ -87,6 +95,7 @@ def test_answer_success(
         retrieval_service,
         context_builder_service,
         generation_service,
+        query_rewriter_service,
     ) = orchestration_dependencies
 
     retrieval_service.retrieve.return_value = retrieval_response
@@ -122,6 +131,7 @@ def test_answer_passes_retrieval_parameters(
         retrieval_service,
         context_builder_service,
         generation_service,
+        query_rewriter_service,
     ) = orchestration_dependencies
 
     retrieval_service.retrieve.return_value = retrieval_response
@@ -151,6 +161,7 @@ def test_answer_without_sources_does_not_call_generation(
         retrieval_service,
         context_builder_service,
         generation_service,
+        query_rewriter_service,
     ) = orchestration_dependencies
 
     retrieval_service.retrieve.return_value = RetrievalResponse(
@@ -195,6 +206,7 @@ def test_answer_passes_document_filter_and_score_threshold(
         retrieval_service,
         context_builder_service,
         generation_service,
+        query_rewriter_service,
     ) = orchestration_dependencies
 
     document_id = "11111111-1111-4111-8111-111111111111"
@@ -218,3 +230,49 @@ def test_answer_passes_document_filter_and_score_threshold(
         document_id
     )
     assert retrieval_service.retrieve.call_args.kwargs["score_threshold"] == 0.7
+
+
+def test_answer_uses_rewritten_query_for_retrieval_but_original_for_generation(
+    orchestration_dependencies,
+    rag_request,
+    retrieval_response,
+    context_response,
+):
+    (
+        service,
+        retrieval_service,
+        context_builder_service,
+        generation_service,
+        query_rewriter_service,
+    ) = orchestration_dependencies
+
+    rewritten_query = "KnowFlowAI technology stack"
+    query_rewriter_service.rewrite.side_effect = None
+    query_rewriter_service.rewrite.return_value = rewritten_query
+    retrieval_service.retrieve.return_value = retrieval_response
+    context_builder_service.build_context.return_value = context_response
+
+    generation_service.generate.return_value = GenerationResponse(
+        query=rag_request.query,
+        answer="FastAPI, Ollama, and Qdrant.",
+    )
+
+    result = service.answer(rag_request, user_id="user-123")
+
+    # Rewriter receives the original query.
+    query_rewriter_service.rewrite.assert_called_once_with(
+        query=rag_request.query,
+        conversation_history=[],
+    )
+
+    # Retriever receives the rewritten query.
+    assert retrieval_service.retrieve.call_args.kwargs["question"] == (
+        rewritten_query
+    )
+
+    # Final response preserves the original query.
+    assert result.query == rag_request.query
+
+    # Generation also receives the original query.
+    generation_request = generation_service.generate.call_args.args[0]
+    assert generation_request.query == rag_request.query

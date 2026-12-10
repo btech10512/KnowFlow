@@ -2,13 +2,14 @@ from knowflowai.graphs.state import RAGState
 from knowflowai.services.retrieval_service import RetrievalService
 from knowflowai.services.context_builder_service import ContextBuilderService
 from knowflowai.services.generation_service import GenerationService
+from knowflowai.services.query_rewriter_service import QueryRewriterService
 from knowflowai.schemas.generation import GenerationRequest, GenerationResponse
 def retrieve_node(
     state: RAGState,
     retrieval_service: RetrievalService
 ) -> dict:
     retrieval_result = retrieval_service.retrieve(
-        question=state["query"],
+        question=state["retrieval_query"],
         user_id=state["user_id"],
         limit=state["limit"],
         document_id=state["document_id"],
@@ -71,4 +72,17 @@ def fallback_node(state: RAGState) -> dict:
             query=state["query"],
             answer=FALLBACK_ANSWER,
         )
+    }
+
+def rewrite_query_node(
+    state: RAGState,
+    query_rewriter_service: QueryRewriterService,
+) -> dict:
+    retrieval_query = query_rewriter_service.rewrite(
+        query=state["query"],
+        conversation_history=state["conversation_history"],
+    )
+
+    return {
+        "retrieval_query": retrieval_query,
     }

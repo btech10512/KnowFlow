@@ -7,6 +7,7 @@ from knowflowai.graphs.nodes import build_context_node, fallback_node, FALLBACK_
 from knowflowai.schemas.context import ContextResponse, ContextSource
 from knowflowai.graphs.nodes import FALLBACK_ANSWER
 from knowflowai.graphs.graph_builder import build_rag_graph
+from knowflowai.graphs.nodes import rewrite_query_node
 from knowflowai.schemas.generation import (
     GenerationRequest,
     GenerationResponse,
@@ -27,6 +28,7 @@ def test_retrieve_node():
 
     state = {
         "query": "What is RAG?",
+        "retrieval_query": "What is RAG?",
         "user_id": "user-123",
         "limit": 5,
         "document_id": None,
@@ -261,6 +263,10 @@ def test_fallback_node_preserves_query():
 
 
 def test_rag_graph_generates_answer_when_context_exists():
+    query_rewriter_service = Mock()
+    query_rewriter_service.rewrite.return_value = (
+        "What is retrieval augmented generation?"
+    )
     retrieval_service = Mock()
     context_builder_service = Mock()
     generation_service = Mock()
@@ -285,7 +291,7 @@ def test_rag_graph_generates_answer_when_context_exists():
     )
 
     generation_service.generate.return_value = GenerationResponse(
-        query="What is RAG?",
+        query="How does it work?",
         answer="RAG combines retrieval and generation.",
     )
 
@@ -293,17 +299,35 @@ def test_rag_graph_generates_answer_when_context_exists():
         retrieval_service,
         context_builder_service,
         generation_service,
+        query_rewriter_service,
     )
 
     result = graph.invoke({
-        "query": "What is RAG?",
+        "query": "How does it work?",
         "user_id": "user-123",
         "limit": 5,
         "document_id": None,
         "score_threshold": None,
         "conversation_history": [],
     })
+    retrieval_service.retrieve.assert_called_once_with(
+        question="What is retrieval augmented generation?",
+        user_id="user-123",
+        limit=5,
+        document_id=None,
+        score_threshold=None,
+    )
 
+# Generation must retain the original user question.
+    generation_request = generation_service.generate.call_args.args[0]
+
+    assert generation_request.query == "How does it work?"
+
+# Rewriter must receive the original query and history.
+    query_rewriter_service.rewrite.assert_called_once_with(
+        query="How does it work?",
+        conversation_history=[],
+    )
     assert result["generation_result"].answer == (
         "RAG combines retrieval and generation."
     )
@@ -317,7 +341,8 @@ def test_rag_graph_uses_fallback_when_no_context_exists():
     retrieval_service = Mock()
     context_builder_service = Mock()
     generation_service = Mock()
-
+    query_rewriter_service = Mock()
+    query_rewriter_service.rewrite.return_value = "What is RAG?"
     retrieval_service.retrieve.return_value = RetrievalResponse(
         query="What is RAG?",
         results=[],
@@ -335,6 +360,7 @@ def test_rag_graph_uses_fallback_when_no_context_exists():
         retrieval_service,
         context_builder_service,
         generation_service,
+        query_rewriter_service
     )
 
     result = graph.invoke({
@@ -353,3 +379,82 @@ def test_rag_graph_uses_fallback_when_no_context_exists():
 
     # Critical: LLM generation must be skipped.
     generation_service.generate.assert_not_called()
+
+def test_rewrite_query_node():
+    query_rewriter_service = Mock()
+    query_rewriter_service.rewrite.return_value = (
+        "What is retrieval augmented generation?"
+    )
+
+    history = [
+        ConversationHistoryMessage(
+            sender="user",
+            content="Explain RAG.",
+        ),
+    ]
+
+    state = {
+        "query": "How does it work?",
+        "conversation_history": history,
+    }
+
+    result = rewrite_query_node(state, query_rewriter_service)
+
+    assert result["retrieval_query"] == (
+        "What is retrieval augmented generation?"
+    )
+
+    query_rewriter_service.rewrite.assert_called_once_with(
+        query="How does it work?",
+        conversation_history=history,
+    )
+
+
+def test_rewrite_query_node_without_history():
+    query_rewriter_service = Mock()
+    query_rewriter_service.rewrite.return_value = "What is RAG?"
+
+    state = {
+        "query": "What is RAG?",
+        "conversation_history": [],
+    }
+
+    result = rewrite_query_node(state, query_rewriter_service)
+
+    assert result["retrieval_query"] == "What is RAG?"
+
+    query_rewriter_service.rewrite.assert_called_once()
+
+
+def test_retrieve_node_uses_rewritten_query():
+    retrieval_service = Mock()
+
+    expected_result = RetrievalResponse(
+        query="What is retrieval augmented generation?",
+        results=[],
+        total_results=0,
+    )
+
+    retrieval_service.retrieve.return_value = expected_result
+
+    state = {
+        "query": "How does it work?",
+        "retrieval_query": "What is retrieval augmented generation?",
+        "user_id": "user-123",
+        "limit": 5,
+        "document_id": None,
+        "score_threshold": None,
+    }
+
+    result = retrieve_node(state, retrieval_service)
+
+    assert result["retrieval_result"] == expected_result
+
+    retrieval_service.retrieve.assert_called_once_with(
+        question="What is retrieval augmented generation?",
+        user_id="user-123",
+        limit=5,
+        document_id=None,
+        score_threshold=None,
+    )
+
