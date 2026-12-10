@@ -4,7 +4,7 @@ from unittest.mock import Mock, patch
 import pytest
 
 from knowflowai.llm.ollama_provider import OllamaProvider
-
+import ollama
 
 @patch("knowflowai.llm.ollama_provider.ollama.Client")
 def test_provider_initializes_client_with_timeout(mock_client):
@@ -109,3 +109,116 @@ def test_generate_rejects_malformed_response(
         match="Ollama returned an invalid response",
     ):
         provider.generate("Explain RAG")
+
+
+
+@patch("knowflowai.llm.ollama_provider.time.sleep")
+@patch("knowflowai.llm.ollama_provider.ollama.Client")
+def test_generate_retries_after_connection_failure(
+    mock_client,
+    mock_sleep,
+):
+    client = Mock()
+    mock_client.return_value = client
+
+    client.generate.side_effect = [
+        ConnectionError("Connection refused"),
+        ConnectionError("Connection refused"),
+        {"response": "Success"},
+    ]
+
+    provider = OllamaProvider(
+        model_name="qwen2.5:7b",
+        base_url="http://localhost:11434",
+        max_retries=3,
+        retry_initial_delay_seconds=1.0,
+    )
+
+    result = provider.generate("Explain RAG")
+
+    assert result == "Success"
+    assert client.generate.call_count == 3
+
+    assert [call.args[0] for call in mock_sleep.call_args_list] == [
+        1.0,
+        2.0,
+    ]
+
+
+@patch("knowflowai.llm.ollama_provider.time.sleep")
+@patch("knowflowai.llm.ollama_provider.ollama.Client")
+def test_generate_raises_after_retries_exhausted(
+    mock_client,
+    mock_sleep,
+):
+    client = Mock()
+    mock_client.return_value = client
+
+    client.generate.side_effect = ConnectionError(
+        "Connection refused"
+    )
+
+    provider = OllamaProvider(
+        model_name="qwen2.5:7b",
+        base_url="http://localhost:11434",
+        max_retries=2,
+        retry_initial_delay_seconds=1.0,
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="Ollama generation failed",
+    ) as exc_info:
+        provider.generate("Explain RAG")
+
+    assert isinstance(exc_info.value.__cause__, ConnectionError)
+    assert client.generate.call_count == 3
+    assert mock_sleep.call_count == 2
+
+
+@patch("knowflowai.llm.ollama_provider.time.sleep")
+@patch("knowflowai.llm.ollama_provider.ollama.Client")
+def test_generate_does_not_retry_non_retryable_error(
+    mock_client,
+    mock_sleep,
+):
+    client = Mock()
+    mock_client.return_value = client
+
+    error = RuntimeError("Permanent failure")
+    error.status_code = 400
+
+    client.generate.side_effect = error
+
+    provider = OllamaProvider(
+        model_name="qwen2.5:7b",
+        base_url="http://localhost:11434",
+        max_retries=3,
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="Ollama generation failed",
+    ):
+        provider.generate("Explain RAG")
+
+    assert client.generate.call_count == 1
+    mock_sleep.assert_not_called()
+
+
+def test_provider_rejects_negative_retries():
+    with pytest.raises(ValueError, match="Max retries"):
+        OllamaProvider(
+            model_name="qwen2.5:7b",
+            base_url="http://localhost:11434",
+            max_retries=-1,
+        )
+
+
+def test_provider_rejects_negative_retry_delay():
+    with pytest.raises(ValueError, match="Retry delay"):
+        OllamaProvider(
+            model_name="qwen2.5:7b",
+            base_url="http://localhost:11434",
+            retry_initial_delay_seconds=-1,
+        )

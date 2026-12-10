@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     llm_model: str = "qwen2.5:7b"
     llm_api_key: str | None = None
     llm_timeout_seconds: float = Field(default=60.0, gt=0)
+    llm_max_retries: int = Field(default=3, ge=0)
+    llm_retry_initial_delay_seconds: float = Field(default=1.0, ge=0)
+
     # Qdrant
     qdrant_path: str = "./data/qdrant"
 

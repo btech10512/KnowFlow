@@ -13,6 +13,12 @@ def test_get_llm_provider_passes_timeout(monkeypatch):
     monkeypatch.setattr(factory, "OllamaProvider", provider_factory)
     monkeypatch.setattr(factory.settings, "llm_provider", "ollama")
     monkeypatch.setattr(factory.settings, "llm_model", "qwen2.5:7b")
+    monkeypatch.setattr(factory.settings, "llm_max_retries", 3)
+    monkeypatch.setattr(
+        factory.settings,
+        "llm_retry_initial_delay_seconds",
+        1.0,
+    )
     monkeypatch.setattr(
         factory.settings,
         "llm_base_url",
@@ -30,6 +36,8 @@ def test_get_llm_provider_passes_timeout(monkeypatch):
         model_name="qwen2.5:7b",
         base_url="http://localhost:11434",
         timeout=90.0,
+        max_retries=3,
+        retry_initial_delay_seconds=1.0,
     )
     assert result is mock_provider
 
