@@ -14,24 +14,41 @@ class DocumentService:
     def __init__(self, document_repository: DocumentRepository, file_service: FileService | None = None):
         self.document_repository = document_repository
         self.file_service = file_service or FileService()
+        self.session = document_repository.session
 
     async def create_document(
-            self,
-            user_id: uuid.UUID,
-            filename: str,
-            file_path: str,
-            file_hash: str,
-    ) -> Document:
+    self,
+    user_id: uuid.UUID,
+    filename: str,
+    file_path: str,
+    file_hash: str,
+) -> Document:
+        existing_document = await self.document_repository.get_by_file_hash(
+            user_id=user_id,
+            file_hash=file_hash,
+        )
+
+        if existing_document:
+            raise DocumentAlreadyExistsError(
+                "You have already uploaded this document."
+            )
+
         document = Document(
             user_id=user_id,
             filename=filename,
             file_path=file_path,
             file_hash=file_hash,
-            status=DocumentStatus.PENDING
+            status=DocumentStatus.PENDING,
         )
-        created_document = await self.document_repository.create(document)
 
-        return created_document
+        try:
+            created_document = await self.document_repository.create(document)
+            await self.session.commit()
+            return created_document
+
+        except Exception:
+            await self.session.rollback()
+            raise
 
 
     async def get_document_by_id(
@@ -60,75 +77,62 @@ class DocumentService:
     async def delete_document(
     self,
     document_id: uuid.UUID,
-    user_id: uuid.UUID
+    user_id: uuid.UUID,
 ) -> bool:
-
         document = await self.get_document_by_id(
             document_id=document_id,
-            user_id=user_id
+            user_id=user_id,
         )
+
+        try:
+            deleted = await self.document_repository.delete(document.id)
+
+            if not deleted:
+                raise DocumentNotFoundError()
+
+            await self.session.commit()
+
+        except Exception:
+            await self.session.rollback()
+            raise
+
+        # Delete the physical file only after the database deletion succeeds.
         self.file_service.delete_file(document.file_path)
-        return await self.document_repository.delete(document.id)
+
+        return True
     
     async def update_document(
-    self,
-    document_id: uuid.UUID,
-    user_id: uuid.UUID,
-    filename: str | None = None,
-    file_path: str | None = None,
-) -> Document:
-
-    # 1. Retrieve the document and verify ownership
+        self,
+        document_id: uuid.UUID,
+        user_id: uuid.UUID,
+        filename: str | None = None,
+        file_path: str | None = None,
+    ) -> Document:
         document = await self.get_document_by_id(
             document_id=document_id,
-            user_id=user_id
-        )
-
-        # 2. Update only the fields provided
-        if filename is not None:
-            document.filename = filename
-
-        if file_path is not None:
-            document.file_path = file_path
-
-        # 3. Persist the changes
-        updated_document = await self.document_repository.update(document)
-
-        return updated_document
-
-    async def create_document(
-    self,
-    user_id: uuid.UUID,
-    filename: str,
-    file_path: str,
-    file_hash: str,
-) -> Document:
-
-    # 1. Check whether this user already uploaded identical content
-        existing_document = await self.document_repository.get_by_file_hash(
             user_id=user_id,
-            file_hash=file_hash
         )
 
-        if existing_document:
-            raise DocumentAlreadyExistsError(
-                "You have already uploaded this document."
-            )
+        try:
+            if filename is not None:
+                document.filename = filename
 
-        # 2. Create document
-        document = Document(
-            user_id=user_id,
-            filename=filename,
-            file_path=file_path,
-            file_hash=file_hash,
-            status=DocumentStatus.PENDING
-        )
+            if file_path is not None:
+                document.file_path = file_path
 
-        # 3. Save document
-        created_document = await self.document_repository.create(document)
+            updated_document = await self.document_repository.update(document)
 
-        return created_document
+            if updated_document is None:
+                raise DocumentNotFoundError()
 
+            await self.session.commit()
+            return updated_document
+
+        except Exception:
+            await self.session.rollback()
+            raise
+
+    
     async def upload_document(
     self,
     user_id: uuid.UUID,

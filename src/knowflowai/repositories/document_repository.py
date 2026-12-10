@@ -22,24 +22,36 @@ class DocumentRepository:
 
     async def create(self, document: Document) -> Document:
         self.session.add(document)
-        await self.session.commit()
+        await self.session.flush()
         await self.session.refresh(document)
         return document
 
+
     async def update(self, document: Document) -> Document | None:
         existing_document = await self.get_by_id(document.id)
-        if not existing_document:
+
+        if existing_document is None:
             return None
 
-        # Copy updated attributes onto the tracked database instance
         document_data = document.model_dump(exclude_unset=True)
+
         for key, value in document_data.items():
             setattr(existing_document, key, value)
 
-        self.session.add(existing_document)
-        await self.session.commit()
+        await self.session.flush()
         await self.session.refresh(existing_document)
         return existing_document
+
+    
+    async def delete(self, document_id: uuid.UUID) -> bool:
+        existing_document = await self.get_by_id(document_id)
+
+        if existing_document is None:
+            return False
+
+        await self.session.delete(existing_document)
+        await self.session.flush()
+        return True
     async def update_status(
     self,
     document_id: uuid.UUID,
@@ -61,15 +73,6 @@ class DocumentRepository:
         await self.session.flush()
 
         return document
-    
-    async def delete(self, document_id: uuid.UUID) -> bool:
-        existing_document = await self.get_by_id(document_id)
-        if not existing_document:
-            return False
-
-        await self.session.delete(existing_document)
-        await self.session.commit()
-        return True
 
     async def get_by_file_hash(
     self,

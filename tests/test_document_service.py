@@ -867,3 +867,27 @@ async def test_upload_document_duplicate_cleanup(session, tmp_path):
     # Duplicate file should have been removed
     stored_files = list(tmp_path.iterdir())
     assert len(stored_files) == 1
+
+
+@pytest.mark.asyncio
+async def test_create_document_success(document_service, session):
+    user = User(
+        full_name="Test User",
+        email="test@example.com",
+        hashed_password="hashed_password",
+    )
+
+    session.add(user)
+    await session.commit()
+    await session.refresh(user)
+
+    document = await document_service.create_document(
+        user_id=user.id,
+        filename="machine_learning.pdf",
+        file_path="data/uploads/machine_learning.pdf",
+        file_hash="abc123",
+    )
+
+    assert document.filename == "machine_learning.pdf"
+    assert document.user_id == user.id
+    assert document.status == DocumentStatus.PENDING

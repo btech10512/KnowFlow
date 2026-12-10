@@ -25,35 +25,37 @@ class UserRepository:
         result = await self.session.execute(statement)
         return list(result.scalars().all())
     async def create(self, user: User) -> User:
-
         self.session.add(user)
-        await self.session.commit()
+        await self.session.flush()
         await self.session.refresh(user)
         return user
 
-    async def update(self, user: User) -> User | None:
 
+    async def update(self, user: User) -> User | None:
         statement = select(User).where(User.id == user.id)
         result = await self.session.execute(statement)
         current_user = result.scalar_one_or_none()
 
-        if not current_user:
+        if current_user is None:
             return None
-        
+
         current_user.full_name = user.full_name
         current_user.email = user.email
         current_user.hashed_password = user.hashed_password
         current_user.is_active = user.is_active
         current_user.updated_at = datetime.now(timezone.utc)
-        await self.session.commit()
-        await self.session.refresh(current_user)
 
+        await self.session.flush()
+        await self.session.refresh(current_user)
         return current_user
-    async def delete(self, user_id : uuid.UUID) -> bool:
+
+    async def delete(self, user_id: uuid.UUID) -> bool:
         user = await self.get_by_id(user_id)
-        if not user:
+
+        if user is None:
             return False
+
         await self.session.delete(user)
-        await self.session.commit()
+        await self.session.flush()
         return True
     

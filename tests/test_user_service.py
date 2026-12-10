@@ -221,6 +221,7 @@ async def test_authenticate_inactive_user(user_service):
     user.is_active = False
 
     await user_service.user_repository.update(user)
+    await user_service.session.commit()
 
     with pytest.raises(InvalidCredentialsError):
         await user_service.authenticate_user(

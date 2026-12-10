@@ -45,7 +45,19 @@ async def domain_exception_handler(
     request: Request,
     exc: Exception,
 ):
-    status_code, error_code = EXCEPTION_STATUS_MAP[type(exc)]
+    exception_class = next(
+        (
+            cls
+            for cls in type(exc).__mro__
+            if cls in EXCEPTION_STATUS_MAP
+        ),
+        None,
+    )
+
+    if exception_class is None:
+        return await unexpected_exception_handler(request, exc)
+
+    status_code, error_code = EXCEPTION_STATUS_MAP[exception_class]
 
     return JSONResponse(
         status_code=status_code,
@@ -56,7 +68,6 @@ async def domain_exception_handler(
             }
         },
     )
-
 
 async def unexpected_exception_handler(
     request: Request,
