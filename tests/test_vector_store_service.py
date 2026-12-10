@@ -341,3 +341,44 @@ def test_search_rejects_invalid_score_threshold(vector_store):
             user_id="user-1",
             score_threshold=1.5,
         )
+
+def test_health_check_success(vector_store):
+    assert vector_store.health_check() is True
+
+
+def test_health_check_failure(vector_store, monkeypatch):
+    def raise_error(*args, **kwargs):
+        raise RuntimeError("Qdrant unavailable")
+
+    monkeypatch.setattr(
+        vector_store.client,
+        "get_collection",
+        raise_error,
+    )
+
+    from knowflowai.exceptions.vector_store_exceptions import VectorStoreError
+
+    with pytest.raises(VectorStoreError, match="health check failed"):
+        vector_store.health_check()
+
+
+def test_upsert_failure_is_wrapped(vector_store, monkeypatch):
+    def raise_error(*args, **kwargs):
+        raise RuntimeError("Qdrant unavailable")
+
+    monkeypatch.setattr(
+        vector_store.client,
+        "upsert",
+        raise_error,
+    )
+
+    from knowflowai.exceptions.vector_store_exceptions import VectorStoreError
+
+    with pytest.raises(VectorStoreError, match="Qdrant operation failed"):
+        vector_store.store_embedding(
+            text="FastAPI documentation",
+            embedding=[0.1] * 768,
+            document_id="doc-1",
+            user_id="user-1",
+            chunk_index=0,
+        )

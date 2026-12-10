@@ -4,6 +4,7 @@ from fastapi.responses import JSONResponse
 from knowflowai.exceptions.conversation_exceptions import (
     ConversationNotFoundError,
 )
+from knowflowai.exceptions.vector_store_exceptions import VectorStoreError
 from knowflowai.exceptions.user_exceptions import (
     UserAlreadyExistsError,
     UserNotFoundError,
@@ -38,6 +39,7 @@ EXCEPTION_STATUS_MAP = {
     DocumentParsingError: (422, "DOCUMENT_PARSING_ERROR"),
     ConversationNotFoundError: (404, "CONVERSATION_NOT_FOUND"),
     DocumentAlreadyProcessingError: (409, "DOCUMENT_ALREADY_PROCESSING"),
+    VectorStoreError: (503, "VECTOR_STORE_UNAVAILABLE"),
 }
 
 

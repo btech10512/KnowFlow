@@ -2,7 +2,7 @@ from qdrant_client import QdrantClient, models
 import uuid
 # client = QdrantClient(path="./knowflowai_qdrant")
 
-
+from knowflowai.exceptions.vector_store_exceptions import VectorStoreError
 
 
 class VectorStoreService:
@@ -11,13 +11,20 @@ class VectorStoreService:
     VECTOR_SIZE = 768
 
     def __init__(self, storage_path: str = "./knowflowai_qdrant"):
-        self.client = QdrantClient(path=storage_path)
-
-        self._create_collection()
+        try:
+            self.client = QdrantClient(path=storage_path)
+            self._create_collection()
+        except VectorStoreError:
+            raise
+        except Exception as exc:
+            raise VectorStoreError(
+                "Failed to initialize Qdrant"
+            ) from exc
 
     def _create_collection(self) -> None:
-
-        collections = self.client.get_collections().collections
+        collections = self._execute(
+            self.client.get_collections
+        ).collections
 
         collection_exists = any(
             collection.name == self.COLLECTION_NAME
@@ -25,13 +32,16 @@ class VectorStoreService:
         )
 
         if not collection_exists:
-            self.client.create_collection(
+            self._execute(
+                self.client.create_collection,
                 collection_name=self.COLLECTION_NAME,
                 vectors_config=models.VectorParams(
                     size=self.VECTOR_SIZE,
-                    distance=models.Distance.COSINE
-                )
+                    distance=models.Distance.COSINE,
+                ),
             )
+
+        self.health_check()
 
     
     def store_embedding(
@@ -71,7 +81,8 @@ class VectorStoreService:
             }
         )
 
-        self.client.upsert(
+        self._execute(
+            self.client.upsert,
             collection_name=self.COLLECTION_NAME,
             points=[point]
         )
@@ -83,7 +94,8 @@ class VectorStoreService:
     def get_point(self, point_id: str):
         """Retrieve a stored point by its ID."""
 
-        result = self.client.retrieve(
+        result = self._execute(
+            self.client.retrieve,
             collection_name=self.COLLECTION_NAME,
             ids=[point_id],
             with_payload=True,
@@ -129,7 +141,8 @@ class VectorStoreService:
                     match=models.MatchValue(value=document_id),
                 )
             )
-        results = self.client.query_points(
+        results = self._execute(
+            self.client.query_points,
             collection_name=self.COLLECTION_NAME,
             query=query_embedding,
             query_filter=models.Filter(must=filters),
@@ -193,14 +206,14 @@ class VectorStoreService:
                     "chunk_index": chunk_index
                 }
             )
-
             points.append(point)
 
-        self.client.upsert(
+        self._execute(
+            self.client.upsert,
             collection_name=self.COLLECTION_NAME,
-            points=points
+            points=points  
         )
-
+        
         return point_ids
 
 
@@ -217,8 +230,8 @@ class VectorStoreService:
 
         if not user_id:
             raise ValueError("User ID cannot be empty")
-
-        self.client.delete(
+        self._execute(
+            self.client.delete,
             collection_name=self.COLLECTION_NAME,
             points_selector=models.FilterSelector(
                 filter=models.Filter(
@@ -229,15 +242,59 @@ class VectorStoreService:
                         ),
                         models.FieldCondition(
                             key="user_id",
-                            match=models.MatchValue(value=user_id)
-                        )
+                            match=models.MatchValue(value=user_id)                            )
                     ]
                 )
             ),
             wait=True
         )
 
+    def _execute(self, operation, *args, **kwargs):
+        try:
+            return operation(*args, **kwargs)
+        except Exception as exc:
+            raise VectorStoreError(
+                "Qdrant operation failed"
+            ) from exc
+
+    def health_check(self) -> bool:
+        try:
+            collection = self._execute(
+                self.client.get_collection,
+                collection_name=self.COLLECTION_NAME,
+            )
+        except VectorStoreError as exc:
+            raise VectorStoreError(
+                "Qdrant health check failed"
+            ) from exc
+
+        try:
+            vectors = collection.config.params.vectors
+
+            if not isinstance(vectors, models.VectorParams):
+                raise VectorStoreError(
+                    "Qdrant collection has an incompatible vector configuration"
+                )
+
+            if vectors.size != self.VECTOR_SIZE:
+                raise VectorStoreError(
+                    "Qdrant collection has an incompatible vector dimension"
+                )
+
+            if vectors.distance != models.Distance.COSINE:
+                raise VectorStoreError(
+                    "Qdrant collection has an incompatible distance metric"
+                )
+
+            return True
+
+        except VectorStoreError:
+            raise
+        except Exception as exc:
+            raise VectorStoreError(
+                "Qdrant health check failed"
+            ) from exc
 
 
 
-            
+                
