@@ -1,0 +1,355 @@
+import uuid
+from unittest.mock import Mock
+from knowflowai.graphs.nodes import generate_node
+from knowflowai.graphs.nodes import retrieve_node, route_after_context
+from knowflowai.schemas.retrieval import RetrievalResponse
+from knowflowai.graphs.nodes import build_context_node, fallback_node, FALLBACK_ANSWER
+from knowflowai.schemas.context import ContextResponse, ContextSource
+from knowflowai.graphs.nodes import FALLBACK_ANSWER
+from knowflowai.graphs.graph_builder import build_rag_graph
+from knowflowai.schemas.generation import (
+    GenerationRequest,
+    GenerationResponse,
+    ConversationHistoryMessage,
+)
+
+
+def test_retrieve_node():
+    retrieval_service = Mock()
+
+    expected_result = RetrievalResponse(
+        query="What is RAG?",
+        results=[],
+        total_results=0,
+    )
+
+    retrieval_service.retrieve.return_value = expected_result
+
+    state = {
+        "query": "What is RAG?",
+        "user_id": "user-123",
+        "limit": 5,
+        "document_id": None,
+        "score_threshold": None,
+    }
+
+    result = retrieve_node(state, retrieval_service)
+
+    assert result["retrieval_result"] == expected_result
+
+    retrieval_service.retrieve.assert_called_once_with(
+        question="What is RAG?",
+        user_id="user-123",
+        limit=5,
+        document_id=None,
+        score_threshold=None,
+    )
+
+def test_build_context_node():
+    context_builder_service = Mock()
+
+    expected_result = ContextResponse(
+        query="What is RAG?",
+        context="RAG combines retrieval with generation.",
+        sources=[],
+        total_sources=0,
+    )
+
+    context_builder_service.build_context.return_value = expected_result
+
+    state = {
+        "retrieval_result": Mock(),
+    }
+
+    result = build_context_node(state, context_builder_service)
+
+    assert result["context_result"] == expected_result
+
+    context_builder_service.build_context.assert_called_once_with(
+        state["retrieval_result"]
+    )
+
+def test_build_context_node_with_empty_retrieval():
+    context_builder_service = Mock()
+
+    retrieval_result = RetrievalResponse(
+        query="What is RAG?",
+        results=[],
+        total_results=0,
+    )
+
+    expected_result = ContextResponse(
+        query="What is RAG?",
+        context="",
+        sources=[],
+        total_sources=0,
+    )
+
+    context_builder_service.build_context.return_value = expected_result
+
+    state = {
+        "retrieval_result": retrieval_result,
+    }
+
+    result = build_context_node(state, context_builder_service)
+
+    assert result["context_result"].context == ""
+    assert result["context_result"].total_sources == 0
+
+def test_generate_node():
+    generation_service = Mock()
+
+    expected_result = GenerationResponse(
+        query="What is RAG?",
+        answer="RAG combines retrieval with generation.",
+    )
+
+    generation_service.generate.return_value = expected_result
+
+    state = {
+        "query": "What is RAG?",
+        "conversation_history": [],
+        "context_result": ContextResponse(
+            query="What is RAG?",
+            context="RAG combines retrieval with generation.",
+            sources=[],
+            total_sources=0,
+        ),
+    }
+
+    result = generate_node(state, generation_service)
+
+    assert result["generation_result"] == expected_result
+
+    generation_service.generate.assert_called_once()
+
+
+def test_generate_node_passes_correct_request():
+    generation_service = Mock()
+
+    generation_service.generate.return_value = GenerationResponse(
+        query="What is RAG?",
+        answer="RAG combines retrieval with generation.",
+    )
+
+    history = [
+        ConversationHistoryMessage(
+            sender="user",
+            content="Explain retrieval.",
+        ),
+        ConversationHistoryMessage(
+            sender="assistant",
+            content="Retrieval finds relevant information.",
+        ),
+    ]
+
+    context_result = ContextResponse(
+        query="What is RAG?",
+        context="RAG uses retrieved documents.",
+        sources=[],
+        total_sources=0,
+    )
+
+    state = {
+        "query": "What is RAG?",
+        "conversation_history": history,
+        "context_result": context_result,
+    }
+
+    generate_node(state, generation_service)
+
+    generation_service.generate.assert_called_once_with(
+        GenerationRequest(
+            query="What is RAG?",
+            context="RAG uses retrieved documents.",
+            conversation_history=history,
+        )
+    )
+
+def test_generate_node_with_empty_history():
+    generation_service = Mock()
+
+    generation_service.generate.return_value = GenerationResponse(
+        query="What is RAG?",
+        answer="RAG combines retrieval with generation.",
+    )
+
+    state = {
+        "query": "What is RAG?",
+        "conversation_history": [],
+        "context_result": ContextResponse(
+            query="What is RAG?",
+            context="RAG uses retrieved documents.",
+            sources=[],
+            total_sources=0,
+        ),
+    }
+
+    generate_node(state, generation_service)
+
+    request = generation_service.generate.call_args.args[0]
+
+    assert request.conversation_history == []
+
+def test_route_after_context_with_sources():
+    state = {
+        "context_result": ContextResponse(
+            query="What is RAG?",
+            context="RAG combines retrieval and generation.",
+            sources=[
+                ContextSource(
+                    document_id=uuid.uuid4(),
+                    chunk_index=0,
+                    score=0.95,
+                )
+            ],
+            total_sources=1,
+        )
+    }
+
+    result = route_after_context(state)
+
+    assert result == "generate"
+
+
+def test_route_after_context_without_sources():
+    state = {
+        "context_result": ContextResponse(
+            query="What is RAG?",
+            context="",
+            sources=[],
+            total_sources=0,
+        )
+    }
+
+    result = route_after_context(state)
+
+    assert result == "fallback"
+
+
+def test_fallback_node_returns_fallback_response():
+    state = {
+        "query": "What is RAG?"
+    }
+
+    result = fallback_node(state)
+
+    assert result["generation_result"] == GenerationResponse(
+        query="What is RAG?",
+        answer=FALLBACK_ANSWER,
+    )
+
+def test_fallback_node_does_not_require_context():
+    state = {
+        "query": "What is RAG?"
+    }
+
+    result = fallback_node(state)
+
+    assert "generation_result" in result
+    assert result["generation_result"].answer == FALLBACK_ANSWER
+
+
+def test_fallback_node_preserves_query():
+    state = {
+        "query": "Explain vector databases"
+    }
+
+    result = fallback_node(state)
+
+    assert result["generation_result"].query == "Explain vector databases"
+
+
+def test_rag_graph_generates_answer_when_context_exists():
+    retrieval_service = Mock()
+    context_builder_service = Mock()
+    generation_service = Mock()
+
+    retrieval_service.retrieve.return_value = RetrievalResponse(
+        query="What is RAG?",
+        results=[],
+        total_results=0,
+    )
+
+    context_builder_service.build_context.return_value = ContextResponse(
+        query="What is RAG?",
+        context="RAG combines retrieval and generation.",
+        sources=[
+            ContextSource(
+                document_id=uuid.uuid4(),
+                chunk_index=0,
+                score=0.95,
+            )
+        ],
+        total_sources=1,
+    )
+
+    generation_service.generate.return_value = GenerationResponse(
+        query="What is RAG?",
+        answer="RAG combines retrieval and generation.",
+    )
+
+    graph = build_rag_graph(
+        retrieval_service,
+        context_builder_service,
+        generation_service,
+    )
+
+    result = graph.invoke({
+        "query": "What is RAG?",
+        "user_id": "user-123",
+        "limit": 5,
+        "document_id": None,
+        "score_threshold": None,
+        "conversation_history": [],
+    })
+
+    assert result["generation_result"].answer == (
+        "RAG combines retrieval and generation."
+    )
+
+    retrieval_service.retrieve.assert_called_once()
+    context_builder_service.build_context.assert_called_once()
+    generation_service.generate.assert_called_once()
+
+
+def test_rag_graph_uses_fallback_when_no_context_exists():
+    retrieval_service = Mock()
+    context_builder_service = Mock()
+    generation_service = Mock()
+
+    retrieval_service.retrieve.return_value = RetrievalResponse(
+        query="What is RAG?",
+        results=[],
+        total_results=0,
+    )
+
+    context_builder_service.build_context.return_value = ContextResponse(
+        query="What is RAG?",
+        context="",
+        sources=[],
+        total_sources=0,
+    )
+
+    graph = build_rag_graph(
+        retrieval_service,
+        context_builder_service,
+        generation_service,
+    )
+
+    result = graph.invoke({
+        "query": "What is RAG?",
+        "user_id": "user-123",
+        "limit": 5,
+        "document_id": None,
+        "score_threshold": None,
+        "conversation_history": [],
+    })
+
+    assert result["generation_result"].answer == FALLBACK_ANSWER
+
+    retrieval_service.retrieve.assert_called_once()
+    context_builder_service.build_context.assert_called_once()
+
+    # Critical: LLM generation must be skipped.
+    generation_service.generate.assert_not_called()
