@@ -1,4 +1,5 @@
 import uuid
+import pytest
 from unittest.mock import Mock
 from knowflowai.graphs.nodes import generate_node
 from knowflowai.graphs.nodes import retrieve_node, route_after_context
@@ -19,7 +20,68 @@ from knowflowai.schemas.evaluation import (
     ChunkEvaluation,
     RetrievalEvaluationResponse,
 )
+from knowflowai.graphs.nodes import (
+    route_after_evaluation,
+    refine_query_node,
+    route_after_refinement,
+)
 
+@pytest.fixture
+def retry_state():
+    chunk_1 = RetrievedChunk(
+        text="RAG combines retrieval and generation.",
+        document_id=uuid.uuid4(),
+        chunk_index=0,
+        score=0.95,
+    )
+
+    chunk_2 = RetrievedChunk(
+        text="RAG retrieves relevant document chunks.",
+        document_id=uuid.uuid4(),
+        chunk_index=1,
+        score=0.90,
+    )
+
+    retrieval = RetrievalResponse(
+        query="What is RAG?",
+        results=[chunk_1, chunk_2],
+        total_results=2,
+    )
+
+    evaluation = RetrievalEvaluationResponse(
+        evaluations=[
+            ChunkEvaluation(
+                chunk_position=0,
+                is_relevant=True,
+                reason="Explains RAG.",
+            ),
+            ChunkEvaluation(
+                chunk_position=1,
+                is_relevant=False,
+                reason="Not sufficiently relevant.",
+            ),
+        ]
+    )
+
+    evaluated_retrieval = RetrievalResponse(
+        query="What is RAG?",
+        results=[chunk_1],
+        total_results=1,
+    )
+
+    return {
+        "query": "What is RAG?",
+        "retrieval_query": "What is RAG?",
+        "user_id": "user-123",
+        "limit": 5,
+        "document_id": None,
+        "score_threshold": None,
+        "conversation_history": [],
+        "retrieval_result": retrieval,
+        "retrieval_evaluation": evaluation,
+        "evaluated_retrieval_result": evaluated_retrieval,
+        "retrieval_retry_count": 0,
+    }
 def test_retrieve_node():
     retrieval_service = Mock()
 
@@ -279,6 +341,7 @@ def test_rag_graph_generates_answer_when_context_exists():
     generation_service = Mock()
     retrieval_evaluator_service = Mock()
 
+    # Two chunks are retrieved.
     retrieved_chunk = RetrievedChunk(
         text="RAG combines retrieval and generation.",
         document_id=uuid.uuid4(),
@@ -286,12 +349,20 @@ def test_rag_graph_generates_answer_when_context_exists():
         score=0.95,
     )
 
-    retrieval_service.retrieve.return_value = RetrievalResponse(
-        query="What is retrieval augmented generation?",
-        results=[retrieved_chunk],
-        total_results=1,
+    retrieved_chunk_2 = RetrievedChunk(
+        text="RAG retrieves relevant documents before generating an answer.",
+        document_id=retrieved_chunk.document_id,
+        chunk_index=1,
+        score=0.90,
     )
 
+    retrieval_service.retrieve.return_value = RetrievalResponse(
+        query="What is retrieval augmented generation?",
+        results=[retrieved_chunk, retrieved_chunk_2],
+        total_results=2,
+    )
+
+    # Both chunks are evaluated as relevant.
     retrieval_evaluator_service.evaluate.return_value = (
         RetrievalEvaluationResponse(
             evaluations=[
@@ -299,7 +370,12 @@ def test_rag_graph_generates_answer_when_context_exists():
                     chunk_position=0,
                     is_relevant=True,
                     reason="Directly explains RAG.",
-                )
+                ),
+                ChunkEvaluation(
+                    chunk_position=1,
+                    is_relevant=True,
+                    reason="Explains the retrieval process.",
+                ),
             ]
         )
     )
@@ -337,8 +413,10 @@ def test_rag_graph_generates_answer_when_context_exists():
         "document_id": None,
         "score_threshold": None,
         "conversation_history": [],
+        "retrieval_retry_count": 0,
     })
 
+    # Retrieval should happen only once because both chunks are relevant.
     retrieval_service.retrieve.assert_called_once_with(
         question="What is retrieval augmented generation?",
         user_id="user-123",
@@ -353,8 +431,11 @@ def test_rag_graph_generates_answer_when_context_exists():
         context_builder_service.build_context.call_args.args[0]
     )
 
-    assert evaluated_retrieval.results == [retrieved_chunk]
-    assert evaluated_retrieval.total_results == 1
+    assert evaluated_retrieval.results == [
+        retrieved_chunk,
+        retrieved_chunk_2,
+    ]
+    assert evaluated_retrieval.total_results == 2
 
     generation_request = generation_service.generate.call_args.args[0]
 
@@ -365,12 +446,16 @@ def test_rag_graph_generates_answer_when_context_exists():
         conversation_history=[],
     )
 
+    # Refinement should not be needed.
+    query_rewriter_service.refine.assert_not_called()
+
     assert result["generation_result"].answer == (
         "RAG combines retrieval and generation."
     )
 
     context_builder_service.build_context.assert_called_once()
     generation_service.generate.assert_called_once()
+
 
 
 
@@ -753,3 +838,129 @@ def test_evaluate_retrieval_node_ignores_invalid_chunk_position():
 
     assert evaluated.results == [chunk]
     assert evaluated.total_results == 1
+
+def test_route_after_evaluation_with_enough_relevant_chunks(
+    retry_state,
+):
+    retry_state["evaluated_retrieval_result"].total_results = 2
+
+    result = route_after_evaluation(retry_state)
+
+    assert result == "build_context"
+
+
+def test_route_after_evaluation_with_insufficient_relevant_chunks(
+    retry_state,
+):
+    result = route_after_evaluation(retry_state)
+
+    assert result == "refine_query"
+
+
+def test_route_after_evaluation_when_retry_limit_reached(
+    retry_state,
+):
+    retry_state["retrieval_retry_count"] = 1
+
+    result = route_after_evaluation(retry_state)
+
+    assert result == "build_context"
+
+
+def test_route_after_evaluation_with_empty_retrieval(
+    retry_state,
+):
+    retry_state["retrieval_result"] = RetrievalResponse(
+        query="What is RAG?",
+        results=[],
+        total_results=0,
+    )
+
+    retry_state["evaluated_retrieval_result"] = RetrievalResponse(
+        query="What is RAG?",
+        results=[],
+        total_results=0,
+    )
+
+    result = route_after_evaluation(retry_state)
+
+    assert result == "build_context"
+
+def test_refine_query_node_updates_query_and_retry_count(
+    retry_state,
+):
+    query_rewriter_service = Mock()
+    query_rewriter_service.refine.return_value = (
+        "RAG architecture and document retrieval"
+    )
+
+    result = refine_query_node(
+        retry_state,
+        query_rewriter_service,
+    )
+
+    assert result["retrieval_query"] == (
+        "RAG architecture and document retrieval"
+    )
+    assert result["retrieval_retry_count"] == 1
+    assert result["refinement_changed"] is True
+
+    query_rewriter_service.refine.assert_called_once_with(
+        query="What is RAG?",
+        retrieval=retry_state["retrieval_result"],
+        evaluation=retry_state["retrieval_evaluation"],
+    )
+
+
+def test_refine_query_node_preserves_original_query_when_unchanged(
+    retry_state,
+):
+    query_rewriter_service = Mock()
+    query_rewriter_service.refine.return_value = "What is RAG?"
+
+    result = refine_query_node(
+        retry_state,
+        query_rewriter_service,
+    )
+
+    assert result["retrieval_query"] == "What is RAG?"
+    assert result["retrieval_retry_count"] == 1
+    assert result["refinement_changed"] is False
+
+
+def test_refine_query_node_increments_existing_retry_count(
+    retry_state,
+):
+    retry_state["retrieval_retry_count"] = 0
+
+    query_rewriter_service = Mock()
+    query_rewriter_service.refine.return_value = (
+        "Improved RAG retrieval query"
+    )
+
+    result = refine_query_node(
+        retry_state,
+        query_rewriter_service,
+    )
+
+    assert result["retrieval_retry_count"] == 1
+
+
+def test_route_after_refinement_when_query_changed(
+    retry_state,
+):
+    retry_state["refinement_changed"] = True
+
+    result = route_after_refinement(retry_state)
+
+    assert result == "retrieve"
+
+
+def test_route_after_refinement_when_query_unchanged(
+    retry_state,
+):
+    retry_state["refinement_changed"] = False
+
+    result = route_after_refinement(retry_state)
+
+    assert result == "build_context"

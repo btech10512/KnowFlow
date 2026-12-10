@@ -27,6 +27,7 @@ def orchestration_dependencies():
     generation_service = MagicMock()
     query_rewriter_service = MagicMock()
     retrieval_evaluator_service = MagicMock()
+
     retrieval_evaluator_service.evaluate.side_effect = (
         lambda query, retrieval: RetrievalEvaluationResponse(
             evaluations=[
@@ -38,9 +39,15 @@ def orchestration_dependencies():
             ] if retrieval.results else []
         )
     )
+
     # Default behavior: preserve the original query.
     query_rewriter_service.rewrite.side_effect = (
         lambda query, conversation_history: query
+    )
+
+    # Default behavior: no refinement when the query is already adequate.
+    query_rewriter_service.refine.side_effect = (
+        lambda query, retrieval, evaluation: query
     )
 
     service = OrchestrationService(
@@ -58,7 +65,6 @@ def orchestration_dependencies():
         generation_service,
         query_rewriter_service,
     )
-
 
 @pytest.fixture
 def rag_request():

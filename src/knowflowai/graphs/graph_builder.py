@@ -10,7 +10,10 @@ from knowflowai.graphs.nodes import (
     generate_node,
     fallback_node,
     route_after_context,
-    evaluate_retrieval_node
+    evaluate_retrieval_node,
+    refine_query_node,
+    route_after_evaluation,
+    route_after_refinement,
 )
 
 from knowflowai.services.retrieval_service import RetrievalService
@@ -56,13 +59,34 @@ def build_rag_graph(
         "generate",
         lambda state: generate_node(state, generation_service),
     )
+    builder.add_node(
+        "refine_query",
+        lambda state: refine_query_node(state, query_rewriter_service),
+    )
 
     builder.add_node("fallback", fallback_node)
 
     builder.add_edge(START, "rewrite_query")
     builder.add_edge("rewrite_query", "retrieve")
     builder.add_edge("retrieve", "evaluate_retrieval")
-    builder.add_edge("evaluate_retrieval", "build_context")
+    # builder.add_edge("evaluate_retrieval", "build_context")
+    builder.add_conditional_edges(
+        "evaluate_retrieval",
+        route_after_evaluation,
+        {
+            "build_context": "build_context",
+            "refine_query": "refine_query",
+        },
+    )
+
+    builder.add_conditional_edges(
+        "refine_query",
+        route_after_refinement,
+        {
+            "retrieve": "retrieve",
+            "build_context": "build_context",
+        },
+    )
 
     builder.add_conditional_edges(
         "build_context",
@@ -72,7 +96,6 @@ def build_rag_graph(
             "fallback": "fallback",
         },
     )
-
     builder.add_edge("generate", END)
     builder.add_edge("fallback", END)
 

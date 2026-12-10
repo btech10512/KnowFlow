@@ -8,7 +8,8 @@ from knowflowai.services.retrieval_evaluator_service import (
     RetrievalEvaluatorService,
 )
 from knowflowai.schemas.retrieval import RetrievalResponse
-
+MIN_RELEVANT_CHUNKS = 2
+MAX_RETRIEVAL_RETRIES = 1
 def retrieve_node(
     state: RAGState,
     retrieval_service: RetrievalService
@@ -122,3 +123,52 @@ def evaluate_retrieval_node(
         "retrieval_evaluation": evaluation,
         "evaluated_retrieval_result": evaluated_retrieval,
     }
+
+
+def route_after_evaluation(state: RAGState) -> str:
+    evaluated = state["evaluated_retrieval_result"]
+    retry_count = state.get("retrieval_retry_count", 0)
+
+    # No retrieved evidence to guide query refinement.
+    if not state["retrieval_result"].results:
+        return "build_context"
+
+    if evaluated.total_results >= MIN_RELEVANT_CHUNKS:
+        return "build_context"
+
+    if retry_count >= MAX_RETRIEVAL_RETRIES:
+        return "build_context"
+
+    return "refine_query"
+
+
+def refine_query_node(
+    state: RAGState,
+    query_rewriter_service: QueryRewriterService,
+) -> dict:
+    current_query = state["retrieval_query"]
+
+    refined_query = query_rewriter_service.refine(
+        query=current_query,
+        retrieval=state["retrieval_result"],
+        evaluation=state["retrieval_evaluation"],
+    ).strip()
+
+    changed = bool(refined_query) and (
+        refined_query != current_query.strip()
+    )
+
+    return {
+        "retrieval_query": refined_query if changed else current_query,
+        "retrieval_retry_count": (
+            state.get("retrieval_retry_count", 0) + 1
+        ),
+        "refinement_changed": changed,
+    }
+
+
+def route_after_refinement(state: RAGState) -> str:
+    if state.get("refinement_changed", False):
+        return "retrieve"
+
+    return "build_context"

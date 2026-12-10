@@ -16,3 +16,5 @@ class RAGState(TypedDict):
     generation_result: NotRequired[GenerationResponse]
     retrieval_evaluation: NotRequired[RetrievalEvaluationResponse]
     evaluated_retrieval_result: NotRequired[RetrievalResponse]
+    retrieval_retry_count: NotRequired[int]
+    refinement_changed: NotRequired[bool]
