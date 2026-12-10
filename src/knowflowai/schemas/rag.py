@@ -4,6 +4,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 from knowflowai.schemas.context import ContextSource
+from knowflowai.schemas.evaluation import RetrievalEvaluationSummary
 
 
 class RAGRequest(BaseModel):
@@ -22,3 +23,4 @@ class RAGResponse(BaseModel):
     answer: str
     sources: list[ContextSource]
     total_sources: int
+    retrieval_evaluation: RetrievalEvaluationSummary | None = None

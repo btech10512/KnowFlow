@@ -9,6 +9,7 @@ from knowflowai.schemas.rag import RAGRequest, RAGResponse
 from knowflowai.schemas.generation import ConversationHistoryMessage
 from knowflowai.services.query_rewriter_service import QueryRewriterService
 from knowflowai.services.retrieval_evaluator_service import RetrievalEvaluatorService
+from knowflowai.schemas.evaluation import RetrievalEvaluationSummary
 class OrchestrationService:
 
     def __init__(
@@ -56,9 +57,24 @@ class OrchestrationService:
         context_result = result["context_result"]
         generation_result = result["generation_result"]
 
+        retrieval_result = result["retrieval_result"]
+        evaluated_retrieval_result = result["evaluated_retrieval_result"]
+        evaluation_result = result["retrieval_evaluation"]
+
+        total_chunks = len(retrieval_result.results)
+        relevant_chunks = evaluated_retrieval_result.total_results
+
+        evaluation_summary = RetrievalEvaluationSummary(
+            total_chunks=total_chunks,
+            relevant_chunks=relevant_chunks,
+            rejected_chunks=total_chunks - relevant_chunks,
+            evaluations=evaluation_result.evaluations,
+        )
+
         return RAGResponse(
             query=request.query,
             answer=generation_result.answer,
             sources=context_result.sources,
             total_sources=context_result.total_sources,
+            retrieval_evaluation=evaluation_summary,
         )

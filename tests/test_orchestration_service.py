@@ -127,7 +127,20 @@ def test_answer_success(
     assert result.answer == "FastAPI, Ollama, and Qdrant."
     assert result.total_sources == 1
     assert len(result.sources) == 1
-
+    assert result.retrieval_evaluation is not None
+    assert result.retrieval_evaluation.total_chunks == 1
+    assert result.retrieval_evaluation.relevant_chunks == 1
+    assert result.retrieval_evaluation.rejected_chunks == 0
+    assert len(result.retrieval_evaluation.evaluations) == 1
+    assert result.retrieval_evaluation.evaluations[0].is_relevant is True
+    assert result.retrieval_evaluation.total_chunks == 1
+    assert result.retrieval_evaluation.relevant_chunks == 1
+    assert result.retrieval_evaluation.rejected_chunks == 0
+    assert len(result.retrieval_evaluation.evaluations) == 1
+    assert (
+        result.retrieval_evaluation.evaluations[0].reason
+        == "Relevant to the query"
+    )
     retrieval_service.retrieve.assert_called_once()
     context_builder_service.build_context.assert_called_once_with(
         retrieval_response
@@ -197,7 +210,11 @@ def test_answer_without_sources_does_not_call_generation(
     assert result.total_sources == 0
     assert result.sources == []
     assert "could not find enough information" in result.answer.lower()
-
+    assert result.retrieval_evaluation is not None
+    assert result.retrieval_evaluation.total_chunks == 0
+    assert result.retrieval_evaluation.relevant_chunks == 0
+    assert result.retrieval_evaluation.rejected_chunks == 0
+    assert result.retrieval_evaluation.evaluations == []
     generation_service.generate.assert_not_called()
 
 
