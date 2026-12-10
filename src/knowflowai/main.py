@@ -8,6 +8,7 @@ from knowflowai.api.routes.conversation import router as conversation_router
 from knowflowai.api.routes.document import router as document_router
 from knowflowai.core.config import settings
 from knowflowai.db.database import engine
+from knowflowai.services.retrieval_evaluator_service import RetrievalEvaluatorService
 
 from knowflowai.services.embedding_service import EmbeddingService
 from knowflowai.services.vector_store_service import VectorStoreService
@@ -48,11 +49,16 @@ async def lifespan(app: FastAPI):
     query_rewriter_service = QueryRewriterService(
         llm_provider=llm_provider,
     )
+    retrieval_evaluator_service = RetrievalEvaluatorService(
+        llm_provider=llm_provider,
+    )
+
     orchestration_service = OrchestrationService(
         retrieval_service=retrieval_service,
         context_builder_service=context_builder_service,
         generation_service=generation_service,
-        query_rewriter_service=query_rewriter_service
+        query_rewriter_service=query_rewriter_service,
+        retrieval_evaluator_service=retrieval_evaluator_service,
     )
 
     # Make the orchestration service available to API dependencies.

@@ -13,7 +13,10 @@ from knowflowai.schemas.generation import (
     GenerationResponse,
     ConversationHistoryMessage,
 )
-
+from knowflowai.schemas.evaluation import (
+    ChunkEvaluation,
+    RetrievalEvaluationResponse,
+)
 
 def test_retrieve_node():
     retrieval_service = Mock()
@@ -60,7 +63,7 @@ def test_build_context_node():
     context_builder_service.build_context.return_value = expected_result
 
     state = {
-        "retrieval_result": Mock(),
+        "evaluated_retrieval_result": Mock(),
     }
 
     result = build_context_node(state, context_builder_service)
@@ -68,7 +71,7 @@ def test_build_context_node():
     assert result["context_result"] == expected_result
 
     context_builder_service.build_context.assert_called_once_with(
-        state["retrieval_result"]
+        state["evaluated_retrieval_result"]
     )
 
 def test_build_context_node_with_empty_retrieval():
@@ -90,7 +93,7 @@ def test_build_context_node_with_empty_retrieval():
     context_builder_service.build_context.return_value = expected_result
 
     state = {
-        "retrieval_result": retrieval_result,
+        "evaluated_retrieval_result": retrieval_result,
     }
 
     result = build_context_node(state, context_builder_service)
@@ -270,7 +273,13 @@ def test_rag_graph_generates_answer_when_context_exists():
     retrieval_service = Mock()
     context_builder_service = Mock()
     generation_service = Mock()
+    retrieval_evaluator_service = Mock()
 
+    retrieval_evaluator_service.evaluate.return_value = (
+        RetrievalEvaluationResponse(
+            evaluations=[]
+        )
+    )
     retrieval_service.retrieve.return_value = RetrievalResponse(
         query="What is RAG?",
         results=[],
@@ -300,6 +309,7 @@ def test_rag_graph_generates_answer_when_context_exists():
         context_builder_service,
         generation_service,
         query_rewriter_service,
+        retrieval_evaluator_service,
     )
 
     result = graph.invoke({
@@ -342,6 +352,10 @@ def test_rag_graph_uses_fallback_when_no_context_exists():
     context_builder_service = Mock()
     generation_service = Mock()
     query_rewriter_service = Mock()
+    retrieval_evaluator_service = Mock()
+    retrieval_evaluator_service.evaluate.return_value = (
+        RetrievalEvaluationResponse(evaluations=[])
+    )
     query_rewriter_service.rewrite.return_value = "What is RAG?"
     retrieval_service.retrieve.return_value = RetrievalResponse(
         query="What is RAG?",
@@ -360,7 +374,8 @@ def test_rag_graph_uses_fallback_when_no_context_exists():
         retrieval_service,
         context_builder_service,
         generation_service,
-        query_rewriter_service
+        query_rewriter_service,
+        retrieval_evaluator_service,
     )
 
     result = graph.invoke({

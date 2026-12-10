@@ -1,5 +1,8 @@
 import uuid
-
+from knowflowai.schemas.evaluation import (
+    ChunkEvaluation,
+    RetrievalEvaluationResponse,
+)
 import pytest
 import pytest_asyncio
 from knowflowai.llm.factory import get_llm_provider
@@ -7,7 +10,7 @@ from knowflowai.services.query_rewriter_service import QueryRewriterService
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
 from sqlalchemy.pool import StaticPool
 from sqlmodel import SQLModel
-
+from knowflowai.services.retrieval_evaluator_service import RetrievalEvaluatorService
 from knowflowai.models.user import User
 from knowflowai.models.document import Document
 
@@ -122,7 +125,6 @@ async def test_complete_rag_orchestration(retrieval_setup):
         user,
         vector_store,
     ) = retrieval_setup
-
     # 1. Ingest the document into Qdrant.
     ingested_document = await ingestion_service.ingest_document(
         document_id=document.id,
@@ -133,6 +135,10 @@ async def test_complete_rag_orchestration(retrieval_setup):
 
     # 2. Construct the orchestration service using real dependencies.
     llm_provider = get_llm_provider()
+    
+    retrieval_evaluator_service = RetrievalEvaluatorService(
+        llm_provider=llm_provider,
+    )
 
     generation_service = GenerationService(
         llm_provider=llm_provider,
@@ -147,6 +153,7 @@ async def test_complete_rag_orchestration(retrieval_setup):
         context_builder_service=ContextBuilderService(),
         generation_service=generation_service,
         query_rewriter_service=query_rewriter_service,
+        retrieval_evaluator_service=retrieval_evaluator_service,
     )
 
     # 3. Submit a question through the complete RAG pipeline.

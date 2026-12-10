@@ -1,5 +1,7 @@
 from langgraph.graph import StateGraph, START, END
-
+from knowflowai.services.retrieval_evaluator_service import (
+    RetrievalEvaluatorService,
+)
 from knowflowai.graphs.state import RAGState
 from knowflowai.graphs.nodes import (
     rewrite_query_node,
@@ -8,6 +10,7 @@ from knowflowai.graphs.nodes import (
     generate_node,
     fallback_node,
     route_after_context,
+    evaluate_retrieval_node
 )
 
 from knowflowai.services.retrieval_service import RetrievalService
@@ -16,11 +19,14 @@ from knowflowai.services.generation_service import GenerationService
 from knowflowai.services.query_rewriter_service import QueryRewriterService
 
 
+
+
 def build_rag_graph(
     retrieval_service: RetrievalService,
     context_builder_service: ContextBuilderService,
     generation_service: GenerationService,
     query_rewriter_service: QueryRewriterService,
+    retrieval_evaluator_service: RetrievalEvaluatorService,
 ):
     builder = StateGraph(RAGState)
 
@@ -32,6 +38,13 @@ def build_rag_graph(
     builder.add_node(
         "retrieve",
         lambda state: retrieve_node(state, retrieval_service),
+    )
+
+    builder.add_node(
+        "evaluate_retrieval",
+        lambda state: evaluate_retrieval_node(
+            state, retrieval_evaluator_service
+        ),
     )
 
     builder.add_node(
@@ -48,7 +61,8 @@ def build_rag_graph(
 
     builder.add_edge(START, "rewrite_query")
     builder.add_edge("rewrite_query", "retrieve")
-    builder.add_edge("retrieve", "build_context")
+    builder.add_edge("retrieve", "evaluate_retrieval")
+    builder.add_edge("evaluate_retrieval", "build_context")
 
     builder.add_conditional_edges(
         "build_context",

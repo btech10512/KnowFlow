@@ -1,8 +1,11 @@
 
 from unittest.mock import MagicMock
-
+from knowflowai.schemas.evaluation import (
+    ChunkEvaluation,
+    RetrievalEvaluationResponse,
+)
 import pytest
-
+from knowflowai.services.retrieval_evaluator_service import RetrievalEvaluatorService
 from knowflowai.schemas.rag import RAGRequest
 from knowflowai.schemas.retrieval import (
     RetrievalResponse,
@@ -23,7 +26,18 @@ def orchestration_dependencies():
     context_builder_service = MagicMock()
     generation_service = MagicMock()
     query_rewriter_service = MagicMock()
-
+    retrieval_evaluator_service = MagicMock()
+    retrieval_evaluator_service.evaluate.side_effect = (
+        lambda query, retrieval: RetrievalEvaluationResponse(
+            evaluations=[
+                ChunkEvaluation(
+                    chunk_position=0,
+                    is_relevant=True,
+                    reason="Relevant to the query",
+                )
+            ] if retrieval.results else []
+        )
+    )
     # Default behavior: preserve the original query.
     query_rewriter_service.rewrite.side_effect = (
         lambda query, conversation_history: query
@@ -34,6 +48,7 @@ def orchestration_dependencies():
         context_builder_service=context_builder_service,
         generation_service=generation_service,
         query_rewriter_service=query_rewriter_service,
+        retrieval_evaluator_service=retrieval_evaluator_service,
     )
 
     return (

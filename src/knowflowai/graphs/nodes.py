@@ -4,6 +4,11 @@ from knowflowai.services.context_builder_service import ContextBuilderService
 from knowflowai.services.generation_service import GenerationService
 from knowflowai.services.query_rewriter_service import QueryRewriterService
 from knowflowai.schemas.generation import GenerationRequest, GenerationResponse
+from knowflowai.services.retrieval_evaluator_service import (
+    RetrievalEvaluatorService,
+)
+from knowflowai.schemas.retrieval import RetrievalResponse
+
 def retrieve_node(
     state: RAGState,
     retrieval_service: RetrievalService
@@ -24,7 +29,7 @@ def build_context_node(
     context_builder_service: ContextBuilderService,
 ) -> dict:
     context_result = context_builder_service.build_context(
-        state["retrieval_result"]
+        state["evaluated_retrieval_result"]
     )
 
     return {
@@ -85,4 +90,32 @@ def rewrite_query_node(
 
     return {
         "retrieval_query": retrieval_query,
+    }
+
+def evaluate_retrieval_node(
+    state: RAGState,
+    retrieval_evaluator_service: RetrievalEvaluatorService,
+) -> dict:
+    retrieval_result = state["retrieval_result"]
+
+    evaluation = retrieval_evaluator_service.evaluate(
+        query=retrieval_result.query,
+        retrieval=retrieval_result,
+    )
+
+    relevant_chunks = [
+        retrieval_result.results[item.chunk_position]
+        for item in evaluation.evaluations
+        if item.is_relevant
+    ]
+
+    evaluated_retrieval = RetrievalResponse(
+        query=retrieval_result.query,
+        results=relevant_chunks,
+        total_results=len(relevant_chunks),
+    )
+
+    return {
+        "retrieval_evaluation": evaluation,
+        "evaluated_retrieval_result": evaluated_retrieval,
     }
