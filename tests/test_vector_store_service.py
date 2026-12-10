@@ -3,6 +3,7 @@ import pytest
 
 from knowflowai.services.vector_store_service import VectorStoreService
 
+from knowflowai.exceptions.vector_store_exceptions import VectorStoreError
 
 @pytest.fixture
 def vector_store(tmp_path):
@@ -381,4 +382,55 @@ def test_upsert_failure_is_wrapped(vector_store, monkeypatch):
             document_id="doc-1",
             user_id="user-1",
             chunk_index=0,
+        )
+
+
+def test_get_point_failure_is_wrapped(vector_store, monkeypatch):
+    def raise_error(*args, **kwargs):
+        raise RuntimeError("Qdrant unavailable")
+
+    monkeypatch.setattr(vector_store.client, "retrieve", raise_error)
+
+    with pytest.raises(VectorStoreError, match="Qdrant operation failed"):
+        vector_store.get_point("point-1")
+
+
+def test_search_failure_is_wrapped(vector_store, monkeypatch):
+    def raise_error(*args, **kwargs):
+        raise RuntimeError("Qdrant unavailable")
+
+    monkeypatch.setattr(vector_store.client, "query_points", raise_error)
+
+    with pytest.raises(VectorStoreError, match="Qdrant operation failed"):
+        vector_store.search(
+            query_embedding=[0.1] * 768,
+            user_id="user-1",
+        )
+
+
+def test_batch_upsert_failure_is_wrapped(vector_store, monkeypatch):
+    def raise_error(*args, **kwargs):
+        raise RuntimeError("Qdrant unavailable")
+
+    monkeypatch.setattr(vector_store.client, "upsert", raise_error)
+
+    with pytest.raises(VectorStoreError, match="Qdrant operation failed"):
+        vector_store.store_embeddings(
+            texts=["FastAPI", "Python"],
+            embeddings=[[0.1] * 768, [0.2] * 768],
+            document_id="doc-1",
+            user_id="user-1",
+        )
+
+
+def test_delete_failure_is_wrapped(vector_store, monkeypatch):
+    def raise_error(*args, **kwargs):
+        raise RuntimeError("Qdrant unavailable")
+
+    monkeypatch.setattr(vector_store.client, "delete", raise_error)
+
+    with pytest.raises(VectorStoreError, match="Qdrant operation failed"):
+        vector_store.delete_document_vectors(
+            document_id="doc-1",
+            user_id="user-1",
         )

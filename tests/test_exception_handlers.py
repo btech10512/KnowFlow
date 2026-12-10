@@ -13,6 +13,9 @@ from knowflowai.exceptions.conversation_exceptions import (
 from knowflowai.exceptions.document_exceptions import (
     DocumentAlreadyProcessingError,
 )
+from knowflowai.exceptions.vector_store_exceptions import (
+    VectorStoreError,
+)
 
 from knowflowai.exceptions.user_exceptions import (
     UserAlreadyExistsError,
@@ -55,7 +58,7 @@ async def client(app):
 
 @pytest.mark.parametrize(
     ("exception_class", "expected_status", "expected_code"),
-    [
+        [
         (UserAlreadyExistsError, 409, "USER_ALREADY_EXISTS"),
         (UserNotFoundError, 404, "USER_NOT_FOUND"),
         (InvalidCredentialsError, 401, "INVALID_CREDENTIALS"),
@@ -66,12 +69,9 @@ async def client(app):
         (UnsupportedDocumentFormatError, 415, "UNSUPPORTED_DOCUMENT_FORMAT"),
         (EmptyDocumentError, 422, "EMPTY_DOCUMENT"),
         (DocumentParsingError, 422, "DOCUMENT_PARSING_ERROR"),
-
         (ConversationNotFoundError, 404, "CONVERSATION_NOT_FOUND"),
         (DocumentAlreadyProcessingError, 409, "DOCUMENT_ALREADY_PROCESSING"),
-        (ConversationNotFoundError, 404, "CONVERSATION_NOT_FOUND"),
-        (DocumentAlreadyProcessingError, 409, "DOCUMENT_ALREADY_PROCESSING"),
-
+        (VectorStoreError, 503, "VECTOR_STORE_UNAVAILABLE"),
     ],
 )
 @pytest.mark.asyncio
