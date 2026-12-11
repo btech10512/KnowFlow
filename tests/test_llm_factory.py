@@ -47,3 +47,30 @@ def test_get_llm_provider_rejects_unsupported_provider(monkeypatch):
 
     with pytest.raises(ValueError, match="Unsupported LLM provider"):
         factory.get_llm_provider()
+
+
+def test_get_llm_provider_selects_gemini(monkeypatch):
+    mock_provider = Mock()
+    provider_factory = Mock(return_value=mock_provider)
+
+    monkeypatch.setattr(factory, "GeminiProvider", provider_factory)
+    monkeypatch.setattr(factory.settings, "llm_provider", "gemini")
+    monkeypatch.setattr(factory.settings, "llm_model", "gemini-4-hydrogen")
+    monkeypatch.setattr(factory.settings, "llm_api_key", "test-api-key")
+
+    result = factory.get_llm_provider()
+
+    provider_factory.assert_called_once_with(
+        api_key="test-api-key",
+        model_name="gemini-4-hydrogen",
+        timeout_seconds=120.0
+    )
+    assert result is mock_provider
+
+
+def test_get_llm_provider_rejects_gemini_without_api_key(monkeypatch):
+    monkeypatch.setattr(factory.settings, "llm_provider", "gemini")
+    monkeypatch.setattr(factory.settings, "llm_api_key", None)
+
+    with pytest.raises(ValueError, match="LLM_API_KEY"):
+        factory.get_llm_provider()

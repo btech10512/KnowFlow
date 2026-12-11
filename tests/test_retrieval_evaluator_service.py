@@ -156,3 +156,22 @@ def test_evaluate_falls_back_on_duplicate_chunk_positions(
 
     assert len(result.evaluations) == 2
     assert all(item.is_relevant for item in result.evaluations)
+
+
+def test_parse_json_response_with_markdown_fence():
+    response = '''```json
+    {
+        "evaluations": [
+            {
+                "chunk_position": 0,
+                "is_relevant": true,
+                "reason": "Relevant chunk"
+            }
+        ]
+    }
+    ```'''
+
+    result = RetrievalEvaluatorService._parse_json_response(response)
+
+    assert result["evaluations"][0]["chunk_position"] == 0
+    assert result["evaluations"][0]["is_relevant"] is True

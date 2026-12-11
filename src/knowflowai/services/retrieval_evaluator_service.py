@@ -9,13 +9,25 @@ from knowflowai.schemas.evaluation import (
     RetrievalEvaluationResponse,
 )
 from knowflowai.schemas.retrieval import RetrievalResponse
-
+import logging
+logger = logging.getLogger(__name__)
 
 class RetrievalEvaluatorService:
 
     def __init__(self, llm_provider: LLMProvider):
         self.llm_provider = llm_provider
+    @staticmethod
+    def _parse_json_response(response: str) -> dict:
+            response = response.strip()
 
+            # Remove Markdown code fences if Gemini includes them.
+            if response.startswith("```") and response.endswith("```"):
+                response = response[3:-3].strip()
+
+                if response.lower().startswith("json"):
+                    response = response[4:].strip()
+
+            return json.loads(response)
     def evaluate(
         self,
         query: str,
@@ -70,8 +82,17 @@ Retrieved chunks:
 """
 
         try:
+            # response = self.llm_provider.generate(prompt)
+            # data = json.loads(response)
             response = self.llm_provider.generate(prompt)
-            data = json.loads(response)
+
+            logger.warning(
+                "Evaluator raw response preview: %r",
+                response[:300] if isinstance(response, str) else response,
+            )
+
+            # data = json.loads(response)
+            data = self._parse_json_response(response)
 
             evaluation = RetrievalEvaluationResponse.model_validate(data)
 
@@ -87,7 +108,18 @@ Retrieved chunks:
 
             return evaluation
 
-        except (RuntimeError, json.JSONDecodeError, ValidationError, ValueError):
+        except (
+            RuntimeError,
+            json.JSONDecodeError,
+            ValidationError,
+            ValueError,
+        ):
+            logger.exception(
+                "Retrieval evaluation failed. "
+                "Retaining %d original chunks.",
+                len(chunks),
+            )
+
             # Fail open: preserve all retrieved chunks if evaluation fails.
             return RetrievalEvaluationResponse(
                 evaluations=[
