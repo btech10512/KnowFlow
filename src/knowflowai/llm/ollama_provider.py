@@ -3,7 +3,7 @@ import time
 
 import ollama
 
-
+import httpx
 class OllamaProvider:
 
     def __init__(
@@ -36,7 +36,7 @@ class OllamaProvider:
     def _is_retryable(exc: Exception) -> bool:
         """Determine whether an Ollama failure is temporary."""
 
-        if isinstance(exc, (ConnectionError, TimeoutError)):
+        if isinstance(exc, (ConnectionError, httpx.TimeoutException, httpx.ConnectError)):
             return True
 
         request_error = getattr(ollama, "RequestError", None)

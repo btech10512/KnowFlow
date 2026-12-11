@@ -1,4 +1,4 @@
-
+import httpx
 from unittest.mock import Mock, patch
 
 import pytest
@@ -222,3 +222,40 @@ def test_provider_rejects_negative_retry_delay():
             base_url="http://localhost:11434",
             retry_initial_delay_seconds=-1,
         )
+
+
+
+@pytest.mark.parametrize(
+    "timeout_error",
+    [
+        httpx.ReadTimeout("Read timed out"),
+        httpx.ConnectTimeout("Connection timed out"),
+    ],
+)
+@patch("knowflowai.llm.ollama_provider.time.sleep")
+@patch("knowflowai.llm.ollama_provider.ollama.Client")
+def test_generate_retries_after_httpx_timeout(
+    mock_client,
+    mock_sleep,
+    timeout_error,
+):
+    client = Mock()
+    mock_client.return_value = client
+
+    client.generate.side_effect = [
+        timeout_error,
+        {"response": "Success"},
+    ]
+
+    provider = OllamaProvider(
+        model_name="qwen2.5:7b",
+        base_url="http://localhost:11434",
+        max_retries=3,
+        retry_initial_delay_seconds=1.0,
+    )
+
+    result = provider.generate("Explain RAG")
+
+    assert result == "Success"
+    assert client.generate.call_count == 2
+    mock_sleep.assert_called_once_with(1.0)
