@@ -94,3 +94,57 @@ def test_ollama_batch_embedding_failure(embedding_service):
                 "FastAPI",
                 "Python"
             ])
+
+def test_generate_embeddings_in_batches():
+    service = EmbeddingService(batch_size=2)
+
+    first_batch = [[0.1] * 768, [0.2] * 768]
+    second_batch = [[0.3] * 768, [0.4] * 768]
+    third_batch = [[0.5] * 768]
+
+    with patch.object(service.client, "embed") as mock_embed:
+        mock_embed.side_effect = [
+            {"embeddings": first_batch},
+            {"embeddings": second_batch},
+            {"embeddings": third_batch},
+        ]
+
+        result = service.generate_embeddings([
+            "Text 1",
+            "Text 2",
+            "Text 3",
+            "Text 4",
+            "Text 5",
+        ])
+
+    assert result == first_batch + second_batch + third_batch
+    assert len(result) == 5
+    assert mock_embed.call_count == 3
+
+
+def test_generate_embeddings_failure_in_later_batch():
+    service = EmbeddingService(batch_size=2)
+
+    with patch.object(service.client, "embed") as mock_embed:
+        mock_embed.side_effect = [
+            {"embeddings": [[0.1] * 768, [0.2] * 768]},
+            Exception("Ollama unavailable"),
+        ]
+
+        with pytest.raises(
+            RuntimeError,
+            match="batch starting at index 2",
+        ):
+            service.generate_embeddings([
+                "Text 1",
+                "Text 2",
+                "Text 3",
+                "Text 4",
+            ])
+
+    assert mock_embed.call_count == 2
+
+
+def test_generate_embeddings_invalid_batch_size():
+    with pytest.raises(ValueError):
+        EmbeddingService(batch_size=0)
