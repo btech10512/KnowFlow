@@ -18,9 +18,32 @@ from knowflowai.models import (
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
 config = context.config
+# config.set_main_option(
+#     "sqlalchemy.url",
+#     settings.database_url
+# )
+
+from sqlalchemy.engine import make_url
+
+migration_url = make_url(settings.database_url)
+
+if migration_url.drivername in ("postgresql", "postgres"):
+    migration_url = migration_url.set(
+        drivername="postgresql+asyncpg"
+    )
+
+query = dict(migration_url.query)
+
+if "sslmode" in query:
+    query["ssl"] = query.pop("sslmode")
+
+query.pop("channel_binding", None)
+
+migration_url = migration_url.set(query=query)
+
 config.set_main_option(
     "sqlalchemy.url",
-    settings.database_url
+    migration_url.render_as_string(hide_password=False)
 )
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
