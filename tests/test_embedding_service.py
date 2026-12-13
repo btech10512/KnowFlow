@@ -1,9 +1,9 @@
 
 import pytest
 from unittest.mock import patch
-
+from types import SimpleNamespace
 from knowflowai.services.embedding_service import EmbeddingService
-
+from knowflowai.services.embedding_service import EmbeddingService, _l2_normalize
 
 @pytest.fixture
 def embedding_service():
@@ -148,3 +148,135 @@ def test_generate_embeddings_failure_in_later_batch():
 def test_generate_embeddings_invalid_batch_size():
     with pytest.raises(ValueError):
         EmbeddingService(batch_size=0)
+
+
+def test_gemini_generate_single_query_embedding():
+    service = EmbeddingService(
+        provider="gemini",
+        model_name="gemini-embedding-001",
+        api_key="test-api-key",
+        dimensions=768,
+    )
+
+    fake_embedding = [0.1] * 768
+
+    fake_response = SimpleNamespace(
+        embeddings=[
+            SimpleNamespace(values=fake_embedding)
+        ]
+    )
+
+    with patch.object(
+        service.client.models,
+        "embed_content",
+        return_value=fake_response,
+    ) as mock_embed:
+
+        result = service.generate_embedding("What is FastAPI?")
+
+    # assert result == fake_embedding
+    assert result == pytest.approx(_l2_normalize(fake_embedding))
+    call_kwargs = mock_embed.call_args.kwargs
+
+    assert call_kwargs["model"] == "gemini-embedding-001"
+    assert call_kwargs["contents"] == ["What is FastAPI?"]
+    assert call_kwargs["config"].task_type == "RETRIEVAL_QUERY"
+    assert call_kwargs["config"].output_dimensionality == 768
+
+
+def test_gemini_generate_document_embeddings():
+    service = EmbeddingService(
+        provider="gemini",
+        model_name="gemini-embedding-001",
+        api_key="test-api-key",
+        dimensions=768,
+    )
+
+    fake_embeddings = [
+        [0.1] * 768,
+        [0.2] * 768,
+    ]
+
+    fake_response = SimpleNamespace(
+        embeddings=[
+            SimpleNamespace(values=embedding)
+            for embedding in fake_embeddings
+        ]
+    )
+
+    with patch.object(
+        service.client.models,
+        "embed_content",
+        return_value=fake_response,
+    ) as mock_embed:
+
+        result = service.generate_embeddings([
+            "FastAPI is a Python framework",
+            "Qdrant is a vector database",
+        ])
+
+    # assert result == fake_embeddings
+    assert result == [
+        pytest.approx(_l2_normalize(embedding))
+        for embedding in fake_embeddings
+    ]
+
+    call_kwargs = mock_embed.call_args.kwargs
+
+    assert call_kwargs["config"].task_type == "RETRIEVAL_DOCUMENT"
+    assert call_kwargs["config"].output_dimensionality == 768
+    assert mock_embed.call_count == 1
+
+
+def test_gemini_generate_embeddings_in_batches():
+    service = EmbeddingService(
+        provider="gemini",
+        model_name="gemini-embedding-001",
+        api_key="test-api-key",
+        dimensions=768,
+        batch_size=2,
+    )
+
+    first_batch = [
+        [0.1] * 768,
+        [0.2] * 768,
+    ]
+
+    second_batch = [
+        [0.3] * 768,
+    ]
+
+    responses = [
+        SimpleNamespace(
+            embeddings=[
+                SimpleNamespace(values=embedding)
+                for embedding in first_batch
+            ]
+        ),
+        SimpleNamespace(
+            embeddings=[
+                SimpleNamespace(values=embedding)
+                for embedding in second_batch
+            ]
+        ),
+    ]
+
+    with patch.object(
+        service.client.models,
+        "embed_content",
+        side_effect=responses,
+    ) as mock_embed:
+
+        result = service.generate_embeddings([
+            "Text 1",
+            "Text 2",
+            "Text 3",
+        ])
+        expected = [
+            pytest.approx(_l2_normalize(embedding))
+            for embedding in (first_batch + second_batch)
+        ]
+    assert result == expected
+
+    # assert result == first_batch + second_batch
+    assert mock_embed.call_count == 2
