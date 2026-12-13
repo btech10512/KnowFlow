@@ -175,3 +175,69 @@ def test_parse_json_response_with_markdown_fence():
 
     assert result["evaluations"][0]["chunk_position"] == 0
     assert result["evaluations"][0]["is_relevant"] is True
+
+
+def test_evaluate_when_all_chunks_are_irrelevant(
+    service,
+    llm_provider,
+    retrieval,
+):
+    llm_provider.generate.return_value = json.dumps({
+        "evaluations": [
+            {
+                "chunk_position": 0,
+                "is_relevant": False,
+                "reason": "Does not answer the question.",
+            },
+            {
+                "chunk_position": 1,
+                "is_relevant": False,
+                "reason": "Unrelated programming information.",
+            },
+        ]
+    })
+
+    result = service.evaluate(
+        "What is database normalization?",
+        retrieval,
+    )
+
+    assert len(result.evaluations) == 2
+    assert all(
+        item.is_relevant is False
+        for item in result.evaluations
+    )
+    assert all(
+        item.reason != "Evaluation unavailable; retained original chunk."
+        for item in result.evaluations
+    )
+
+
+def test_evaluate_falls_back_on_out_of_range_chunk_position(
+    service,
+    llm_provider,
+    retrieval,
+):
+    llm_provider.generate.return_value = json.dumps({
+        "evaluations": [
+            {
+                "chunk_position": 0,
+                "is_relevant": True,
+                "reason": "Relevant.",
+            },
+            {
+                "chunk_position": 5,
+                "is_relevant": False,
+                "reason": "Invalid position.",
+            },
+        ]
+    })
+
+    result = service.evaluate("What is RAG?", retrieval)
+
+    assert len(result.evaluations) == 2
+    assert all(item.is_relevant for item in result.evaluations)
+    assert all(
+        item.reason == "Evaluation unavailable; retained original chunk."
+        for item in result.evaluations
+    )

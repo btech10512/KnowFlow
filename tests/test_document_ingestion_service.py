@@ -760,3 +760,62 @@ async def test_ingest_document_cleanup_failure_preserves_original_error(
         document_id=str(document_id),
         user_id=str(user_id),
     )
+
+
+@pytest.mark.asyncio
+async def test_mark_completed_document_not_found(session):
+    service = create_ingestion_service(session)
+
+    service.document_service.document_repository.update_status = AsyncMock(
+        return_value=None
+    )
+
+    with pytest.raises(DocumentNotFoundError):
+        await service._mark_completed(
+            document_id=uuid.uuid4(),
+            total_chunks=2,
+        )
+
+@pytest.mark.asyncio
+async def test_mark_failed_document_not_found(session):
+    service = create_ingestion_service(session)
+
+    service.document_service.document_repository.update_status = AsyncMock(
+        return_value=None
+    )
+
+    with pytest.raises(DocumentNotFoundError):
+        await service._mark_failed(
+            document_id=uuid.uuid4(),
+        )
+
+@pytest.mark.asyncio
+async def test_ingest_document_already_processing(session):
+    service = create_ingestion_service(session)
+
+    user = await create_test_user(session)
+    document = create_test_document(user.id)
+
+    session.add(document)
+    await session.commit()
+    await session.refresh(document)
+
+    # Simulate another request already processing this document.
+    service.document_service.document_repository.claim_for_ingestion = AsyncMock(
+        return_value=None
+    )
+
+    # Mock downstream operations to verify they are never called.
+    service.parser_service.extract_text = MagicMock()
+    service.embedding_service.generate_embeddings = MagicMock()
+
+    with pytest.raises(DocumentAlreadyProcessingError):
+        await service.ingest_document(
+            document_id=document.id,
+            user_id=user.id,
+        )
+
+    # Verify that ingestion stopped before parsing or storing vectors.
+    service.parser_service.extract_text.assert_not_called()
+    service.embedding_service.generate_embeddings.assert_not_called()
+    service.vector_store_service.store_embeddings.assert_not_called()

@@ -148,24 +148,38 @@ class DocumentIngestionService:
         vectors_attempted = False
 
         try:
+            # print("[INGESTION] Starting PDF/text extraction...", flush=True)
             text = self._extract_text(document)
-            chunks = self._create_chunks(text)
+            # print(
+            #     f"[INGESTION] Extraction completed. Characters: {len(text)}",
+            #     flush=True,
+            # )
 
+            # print("[INGESTION] Starting chunking...", flush=True)
+            chunks = self._create_chunks(text)
+            # print(
+            #     f"[INGESTION] Chunking completed. Total chunks: {len(chunks)}",
+            #     flush=True,
+            # )
             # NEW: Stop ingestion if no chunks were produced.
             if not chunks:
                 raise ValueError("Document produced no chunks")
-
+            # print("[INGESTION] Starting embedding generation...", flush=True)
             embeddings = self._generate_embeddings(chunks)
-
+            # print(
+            #     f"[INGESTION] Embedding completed. Total embeddings: {len(embeddings)}",
+            #     flush=True,
+            # )
             vectors_attempted = True
-
+            # print("[INGESTION] Starting Qdrant storage...", flush=True)
             self._store_embeddings(
                 chunks=chunks,
                 embeddings=embeddings,
                 document_id=document_id,
                 user_id=user_id,
             )
-
+            # print("[INGESTION] Qdrant storage completed.", flush=True)
+            # print("[INGESTION] Saving chunk metadata...", flush=True)
             await self._save_chunk_metadata(
                 chunks=chunks,
                 document_id=document_id,
