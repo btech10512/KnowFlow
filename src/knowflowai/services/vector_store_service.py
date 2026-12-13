@@ -7,10 +7,21 @@ from knowflowai.exceptions.vector_store_exceptions import VectorStoreError
 
 class VectorStoreService:
 
-    COLLECTION_NAME = "knowflowai_chunks"
-    VECTOR_SIZE = 768
+    # COLLECTION_NAME = "knowflowai_chunks"
+    DEFAULT_VECTOR_SIZE = 768
 
-    def __init__(self, storage_path: str = "./knowflowai_qdrant"):
+    def __init__(
+            self, 
+            storage_path: str = "./knowflowai_qdrant", 
+            vector_size: int = DEFAULT_VECTOR_SIZE,
+            collection_name: str = "knowflowai_chunks"
+    ):
+        if vector_size <= 0:
+            raise ValueError("Vector size must be greater than zero")
+        if not collection_name or not collection_name.strip():
+            raise ValueError("Collection name cannot be empty")
+        self.VECTOR_SIZE = vector_size
+        self.COLLECTION_NAME = collection_name.strip()
         try:
             self.client = QdrantClient(path=storage_path)
             self._create_collection()
@@ -57,7 +68,7 @@ class VectorStoreService:
             raise ValueError("Text cannot be empty")
 
         if len(embedding) != self.VECTOR_SIZE:
-            raise ValueError("Embedding must have 768 dimensions")
+            raise ValueError(f"Embedding must have {self.VECTOR_SIZE} dimensions")
 
         if not document_id:
             raise ValueError("Document ID cannot be empty")
@@ -116,7 +127,7 @@ class VectorStoreService:
     ):
         """Search for semantically similar chunks belonging to a user."""
         if len(query_embedding) != self.VECTOR_SIZE:
-            raise ValueError("Query embedding must have 768 dimensions")
+            raise ValueError(f"Query embedding must have {self.VECTOR_SIZE} dimensions")
 
         if not user_id:
             raise ValueError("User ID cannot be empty")
@@ -190,7 +201,7 @@ class VectorStoreService:
 
             if len(embedding) != self.VECTOR_SIZE:
                 raise ValueError(
-                    "Embedding must have 768 dimensions"
+                    f"Embedding must have {self.VECTOR_SIZE} dimensions"
                 )
 
             point_id = str(uuid.uuid4())

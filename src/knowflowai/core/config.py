@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://localhost:11434"
     llm_provider: str = "ollama"
     embedding_model: str = "nomic-embed-text"
+    embedding_provider: str = "ollama"
+    embedding_api_key: str | None = None
+    embedding_dimensions: int = Field(default=768, gt=0)
     llm_base_url: str = "http://localhost:11434"
     llm_model: str = "qwen2.5:7b"
     llm_api_key: str | None = None
@@ -33,7 +36,7 @@ class Settings(BaseSettings):
 
     # Qdrant
     qdrant_path: str = "./data/qdrant"
-
+    qdrant_collection_name: str = "knowflowai_chunks"
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

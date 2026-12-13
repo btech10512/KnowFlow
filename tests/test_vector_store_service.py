@@ -434,3 +434,22 @@ def test_delete_failure_is_wrapped(vector_store, monkeypatch):
             document_id="doc-1",
             user_id="user-1",
         )
+
+def test_vector_store_supports_custom_vector_size(tmp_path):
+    service = VectorStoreService(
+        storage_path=str(tmp_path),
+        vector_size=3,
+    )
+
+    assert service.VECTOR_SIZE == 3
+    assert service.health_check() is True
+
+    point_id = service.store_embedding(
+        text="Test custom dimensions",
+        embedding=[0.1, 0.2, 0.3],
+        document_id="doc-1",
+        user_id="user-1",
+        chunk_index=0,
+    )
+
+    assert service.get_point(point_id) is not None

@@ -27,10 +27,15 @@ async def lifespan(app: FastAPI):
     embedding_service = EmbeddingService(
         model_name=settings.embedding_model,
         base_url=settings.ollama_base_url,
+        provider=settings.embedding_provider,
+        api_key=settings.embedding_api_key,
+        dimensions=settings.embedding_dimensions
     )
 
     vector_store_service = VectorStoreService(
         storage_path=settings.qdrant_path,
+        vector_size=settings.embedding_dimensions,
+        collection_name=settings.qdrant_collection_name
     )
     app.state.embedding_service = embedding_service
     app.state.vector_store_service = vector_store_service
