@@ -6,7 +6,7 @@ from pydantic import Field
 class Settings(BaseSettings):
     # Application
     app_name: str = "KnowFlow AI"
-    debug: bool = True
+    debug: bool = False
     # conversational RAG
     conversation_history_max_messages: int = Field(default=20,gt=0,multiple_of=2)
     # Database
